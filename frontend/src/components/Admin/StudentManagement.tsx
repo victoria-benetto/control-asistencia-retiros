@@ -447,9 +447,9 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({ user }) =>
       {/* Control Mensual de Asistencias & Resumen de Estados */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
         {/* Selector de Mes */}
-        <div className="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200 shadow-xs flex flex-col justify-between md:col-span-2">
-          <div className="flex items-center justify-between gap-2">
-            <div>
+        <div className="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200 shadow-xs flex flex-col justify-between md:col-span-2 overflow-hidden">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="min-w-0">
               <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">
                 Control Mensual de Asistencias (Super Admin)
               </span>
@@ -457,12 +457,12 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({ user }) =>
                 {selectedMonthFormatted}
               </h3>
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="w-full sm:w-auto min-w-0 overflow-hidden rounded-xl">
               <input
                 type="month"
                 value={selectedMonth}
                 onChange={(e) => setSelectedMonth(e.target.value)}
-                className="px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500 cursor-pointer"
+                className="w-full sm:w-auto max-w-full min-w-0 box-border appearance-none px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500 cursor-pointer"
               />
             </div>
           </div>
@@ -502,15 +502,25 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({ user }) =>
 
       {/* Buscador y Filtros */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs flex items-center gap-2">
-          <Search className="w-4 h-4 text-slate-400" />
+        <div className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs flex items-center gap-2 min-w-0">
+          <Search className="w-4 h-4 text-slate-400 shrink-0" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Buscar por nombre, DNI o WhatsApp..."
-            className="w-full text-xs font-bold border-none focus:outline-none bg-transparent"
+            className="w-full min-w-0 text-xs font-bold border-none focus:outline-none bg-transparent"
           />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch('')}
+              aria-label="Limpiar búsqueda"
+              className="p-1 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
         </div>
 
         <div className="bg-white p-2 rounded-2xl border border-slate-200 shadow-xs flex items-center">

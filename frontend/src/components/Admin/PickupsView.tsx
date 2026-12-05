@@ -169,7 +169,7 @@ export const PickupsView: React.FC<PickupsViewProps> = ({ shift, user, onShiftCh
   return (
     <div className="space-y-4 sm:space-y-6 pb-28 md:pb-8">
       {/* Banner Encabezado Mobile */}
-      <div className="bg-purple-900 border border-purple-800/80 rounded-3xl p-5 sm:p-6 text-white shadow-lg space-y-4">
+      <div className="bg-purple-900 border border-purple-800/80 rounded-3xl p-5 sm:p-6 text-white shadow-lg space-y-4 overflow-hidden">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/20 text-white text-[11px] font-bold backdrop-blur-sm mb-2">
@@ -204,37 +204,47 @@ export const PickupsView: React.FC<PickupsViewProps> = ({ shift, user, onShiftCh
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Buscar alumna presente por nombre o DNI..."
-                className="w-full px-3.5 py-2.5 pl-10 rounded-2xl bg-white text-slate-900 text-xs font-bold focus:outline-none shadow-sm min-h-[42px]"
+                className="w-full px-3.5 py-2.5 pl-10 pr-10 rounded-2xl bg-white text-slate-900 text-xs font-bold focus:outline-none shadow-sm min-h-[42px]"
               />
               <Search className="w-4 h-4 text-purple-600 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch('')}
+                  aria-label="Limpiar búsqueda"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
             </div>
           </div>
 
           {/* Selección Fecha & Selección Turno */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
+            <div className="min-w-0">
               <label className="block text-[10px] font-extrabold uppercase tracking-wider text-purple-200 mb-1">
                 Fecha
               </label>
-              <div className="relative">
+              <div className="relative w-full min-w-0 overflow-hidden rounded-2xl">
                 <input
                   type="date"
                   value={selectedDate}
                   onChange={(e) => setSelectedDate(e.target.value)}
-                  className="w-full px-3.5 py-2.5 pl-10 rounded-2xl bg-white text-slate-900 text-xs font-bold focus:outline-none shadow-sm min-h-[42px]"
+                  className="w-full max-w-full min-w-0 box-border appearance-none px-3.5 py-2.5 pl-10 rounded-2xl bg-white text-slate-900 text-xs font-bold focus:outline-none shadow-sm min-h-[42px]"
                 />
                 <Calendar className="w-4 h-4 text-purple-600 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               </div>
             </div>
 
-            <div>
+            <div className="min-w-0">
               <label className="block text-[10px] font-extrabold uppercase tracking-wider text-purple-200 mb-1">
                 Turno
               </label>
               <select
                 value={shift}
                 onChange={(e) => onShiftChange && onShiftChange(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-2xl bg-white text-slate-900 text-xs font-bold focus:outline-none shadow-sm cursor-pointer min-h-[42px]"
+                className="w-full max-w-full min-w-0 px-3.5 py-2.5 rounded-2xl bg-white text-slate-900 text-xs font-bold focus:outline-none shadow-sm cursor-pointer min-h-[42px]"
               >
                 {OFFICIAL_SHIFTS.map((sh) => (
                   <option key={sh} value={sh}>

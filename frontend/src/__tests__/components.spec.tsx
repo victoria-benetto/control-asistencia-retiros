@@ -5,6 +5,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { LoginView } from '../components/LoginView';
 import { Navbar } from '../components/Navbar';
 import { ParentPortal } from '../components/Parent/ParentPortal';
+import { ParentHeader } from '../components/Parent/ParentHeader';
 import { HomeTab } from '../components/Parent/HomeTab';
 import { PaymentsTab } from '../components/Parent/PaymentsTab';
 import { AttendanceTab } from '../components/Parent/AttendanceTab';
@@ -749,6 +750,45 @@ describe('Frontend Component Unit & Integration Tests', () => {
       expect(screen.getByText(/Monto Abonado/i)).toBeInTheDocument();
       expect(screen.getByText(/Alias para transferencias/i)).toBeInTheDocument();
       expect(screen.getByText('victoria.benetto.mp')).toBeInTheDocument();
+    });
+  });
+
+  describe('Mobile UX & Safe Area Fixes', () => {
+    it('ParentHeader applies safe-area top padding so Dynamic Island does not cover Salir button', () => {
+      const { container } = render(
+        <ParentHeader todayFormatted="Sábado, 5 De Diciembre" onLogout={vi.fn()} />
+      );
+      const header = container.querySelector('header');
+      expect(header?.className).toContain('pt-[env(safe-area-inset-top)]');
+      expect(screen.getByRole('button', { name: /cerrar sesión/i })).toBeInTheDocument();
+    });
+
+    it('PickupsView search input shows clear X button when typing and clears text on click', async () => {
+      const mockAdmin: AdminUser = {
+        id: 'admin-1',
+        dni: '44122509',
+        fullName: 'Victoria',
+        role: 'SUPER_ADMIN',
+        permissions: { canAttendance: true, canPickups: true, canHistory: true },
+      };
+
+      global.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ date: '2026-12-05', shift: 'Lunes y miércoles de 8 a 10', students: [] }),
+      });
+
+      render(<PickupsView shift="Lunes y miércoles de 8 a 10" user={mockAdmin} />);
+
+      const searchInput = await screen.findByPlaceholderText(/Buscar alumna presente por nombre o DNI/i);
+      expect(screen.queryByRole('button', { name: /limpiar búsqueda/i })).not.toBeInTheDocument();
+
+      fireEvent.change(searchInput, { target: { value: 'Ticiana' } });
+      expect(searchInput).toHaveValue('Ticiana');
+
+      const clearBtn = screen.getByRole('button', { name: /limpiar búsqueda/i });
+      fireEvent.click(clearBtn);
+      expect(searchInput).toHaveValue('');
+      expect(screen.queryByRole('button', { name: /limpiar búsqueda/i })).not.toBeInTheDocument();
     });
   });
 });

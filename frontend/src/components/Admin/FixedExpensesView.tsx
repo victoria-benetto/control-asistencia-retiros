@@ -761,17 +761,19 @@ export const FixedExpensesView: React.FC<FixedExpensesViewProps> = ({ user }) =>
                   />
                 </div>
 
-                <div>
+                <div className="min-w-0">
                   <label className="text-xs font-extrabold text-slate-700 block mb-1">
                     Fecha *
                   </label>
-                  <input
-                    type="date"
-                    required
-                    value={formDate}
-                    onChange={(e) => setFormDate(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-purple-600 focus:border-transparent"
-                  />
+                  <div className="w-full min-w-0 overflow-hidden rounded-2xl">
+                    <input
+                      type="date"
+                      required
+                      value={formDate}
+                      onChange={(e) => setFormDate(e.target.value)}
+                      className="w-full max-w-full min-w-0 box-border appearance-none px-3.5 py-2.5 rounded-2xl border border-slate-200 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-purple-600 focus:border-transparent"
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -921,17 +923,19 @@ export const FixedExpensesView: React.FC<FixedExpensesViewProps> = ({ user }) =>
 
             <div className="space-y-4 overflow-y-auto pr-1">
               {/* Mes Destino */}
-              <div>
+              <div className="min-w-0">
                 <label className="text-xs font-extrabold text-slate-700 block mb-1">
                   Mes de Destino (YYYY-MM) *
                 </label>
-                <input
-                  type="month"
-                  required
-                  value={replicateTargetMonth}
-                  onChange={(e) => setReplicateTargetMonth(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 text-sm font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-purple-600"
-                />
+                <div className="w-full min-w-0 overflow-hidden rounded-2xl">
+                  <input
+                    type="month"
+                    required
+                    value={replicateTargetMonth}
+                    onChange={(e) => setReplicateTargetMonth(e.target.value)}
+                    className="w-full max-w-full min-w-0 box-border appearance-none px-3.5 py-2.5 rounded-2xl border border-slate-200 text-sm font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-purple-600"
+                  />
+                </div>
               </div>
 
               {/* Botones de Selección Rápida */}
@@ -1103,17 +1107,19 @@ export const FixedExpensesView: React.FC<FixedExpensesViewProps> = ({ user }) =>
               </p>
             </div>
 
-            <div>
+            <div className="min-w-0">
               <label className="text-xs font-extrabold text-slate-700 block mb-1">
                 Mes de Destino (YYYY-MM) *
               </label>
-              <input
-                type="month"
-                required
-                value={singleReplicateTargetMonth}
-                onChange={(e) => setSingleReplicateTargetMonth(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 text-sm font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-purple-600"
-              />
+              <div className="w-full min-w-0 overflow-hidden rounded-2xl">
+                <input
+                  type="month"
+                  required
+                  value={singleReplicateTargetMonth}
+                  onChange={(e) => setSingleReplicateTargetMonth(e.target.value)}
+                  className="w-full max-w-full min-w-0 box-border appearance-none px-3.5 py-2.5 rounded-2xl border border-slate-200 text-sm font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-purple-600"
+                />
+              </div>
             </div>
 
             <div>

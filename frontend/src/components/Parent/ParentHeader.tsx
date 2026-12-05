@@ -11,8 +11,8 @@ export const ParentHeader: React.FC<ParentHeaderProps> = ({
   onLogout,
 }) => {
   return (
-    <header className="sticky top-0 inset-x-0 z-30 bg-white/85 backdrop-blur-md shadow-[0_1px_8px_rgba(0,0,0,0.04)] border-b border-purple-100">
-      <div className="max-w-xl mx-auto h-20 px-4 sm:px-6 flex items-center justify-between gap-3">
+    <header className="sticky top-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md shadow-[0_1px_8px_rgba(0,0,0,0.04)] border-b border-purple-100 pt-[env(safe-area-inset-top)]">
+      <div className="max-w-xl mx-auto min-h-[4.5rem] py-2 px-4 sm:px-6 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <img
             src="/vulpiare_logo.png"

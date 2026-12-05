@@ -398,7 +398,7 @@ export const RegisterPaymentView: React.FC<RegisterPaymentViewProps> = ({
 
         {/* Buscador interactivo con Lupa */}
         <div className="relative">
-          <Search className="w-4 h-4 text-purple-600 absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-purple-600 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             value={searchQuery}
@@ -408,17 +408,19 @@ export const RegisterPaymentView: React.FC<RegisterPaymentViewProps> = ({
               setIsSearchingStudent(true);
             }}
             placeholder="Buscar por nombre, apellido o DNI..."
-            className="w-full pl-10 pr-9 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-xs sm:text-sm font-bold text-slate-800 placeholder:text-slate-400 outline-none focus:bg-white focus:ring-2 focus:ring-purple-500 transition-all"
+            className="w-full pl-10 pr-10 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-xs sm:text-sm font-bold text-slate-800 placeholder:text-slate-400 outline-none focus:bg-white focus:ring-2 focus:ring-purple-500 transition-all"
           />
           {searchQuery && (
             <button
+              type="button"
               onClick={() => {
                 setSearchQuery('');
                 setIsSearchingStudent(false);
               }}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+              aria-label="Limpiar búsqueda"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 transition-colors"
             >
-              <X className="w-3.5 h-3.5" />
+              <X className="w-4 h-4" />
             </button>
           )}
 
@@ -788,18 +790,18 @@ export const RegisterPaymentView: React.FC<RegisterPaymentViewProps> = ({
       </div>
 
       {/* 5. FECHA DE COBRO Y WHATSAPP TOGGLE */}
-      <div className="bg-white rounded-3xl p-5 shadow-sm border border-slate-100 space-y-3.5">
-        <div>
+      <div className="bg-white rounded-3xl p-5 shadow-sm border border-slate-100 space-y-3.5 overflow-hidden">
+        <div className="min-w-0">
           <label className="text-[11px] font-extrabold uppercase text-slate-400 tracking-wider block mb-1">
             Fecha de Cobro
           </label>
-          <div className="flex items-center gap-2 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl">
-            <Calendar className="w-4 h-4 text-purple-600" />
+          <div className="relative w-full min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+            <Calendar className="w-4 h-4 text-purple-600 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="date"
               value={paymentDate}
               onChange={(e) => setPaymentDate(e.target.value)}
-              className="bg-transparent text-xs font-extrabold text-slate-800 outline-none w-full"
+              className="bg-transparent text-xs font-extrabold text-slate-800 outline-none w-full max-w-full min-w-0 box-border appearance-none pl-9 pr-3 py-2.5"
             />
           </div>
         </div>

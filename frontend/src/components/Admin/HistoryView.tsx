@@ -1,6 +1,6 @@
 import { ToastNotification } from '../Common/ConfirmModal';
 import React, { useState, useEffect } from 'react';
-import { History, Calendar, CheckCircle2, XCircle, ShieldCheck, Search, RefreshCw, Clock, Layers, UserCheck } from 'lucide-react';
+import { History, Calendar, CheckCircle2, XCircle, ShieldCheck, Search, RefreshCw, Clock, Layers, UserCheck, X } from 'lucide-react';
 import { getAttendanceHistory, getShiftAssistants } from '../../services/api';
 import { AttendanceRecord, OFFICIAL_SHIFTS, ShiftAssistant } from '../../types';
 
@@ -135,9 +135,9 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ shift: initialShift, o
       </div>
 
       {/* DISPOSICIÓN MOBILE PRIMARIA (De arriba a abajo estricto) */}
-      <div className="bg-white p-4 sm:p-5 rounded-3xl border border-slate-200 shadow-sm space-y-3">
+      <div className="bg-white p-4 sm:p-5 rounded-3xl border border-slate-200 shadow-sm space-y-3 overflow-hidden">
         {/* Lupita de Búsqueda */}
-        <div>
+        <div className="min-w-0">
           <label className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-400 mb-1">
             Buscar Alumna
           </label>
@@ -147,38 +147,48 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ shift: initialShift, o
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Buscar por nombre de alumna o DNI..."
-              className="w-full px-3.5 py-2.5 pl-10 rounded-2xl bg-slate-50 border border-slate-200 text-slate-900 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-indigo-600 min-h-[44px]"
+              className="w-full px-3.5 py-2.5 pl-10 pr-10 rounded-2xl bg-slate-50 border border-slate-200 text-slate-900 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-indigo-600 min-h-[44px]"
             />
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                aria-label="Limpiar búsqueda"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
           </div>
         </div>
 
         {/* Selección Fecha */}
-        <div>
+        <div className="min-w-0">
           <label className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-400 mb-1">
             Fecha
           </label>
-          <div className="relative">
+          <div className="relative w-full min-w-0 overflow-hidden rounded-2xl">
             <input
               type="date"
               value={selectedDate}
               onChange={(e) => setSelectedDate(e.target.value)}
-              className="w-full px-3.5 py-2.5 pl-10 rounded-2xl bg-slate-50 border border-slate-200 text-slate-900 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-indigo-600 min-h-[44px]"
+              className="w-full max-w-full min-w-0 box-border appearance-none px-3.5 py-2.5 pl-10 rounded-2xl bg-slate-50 border border-slate-200 text-slate-900 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-indigo-600 min-h-[44px]"
             />
             <Calendar className="w-4 h-4 text-indigo-600 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           </div>
         </div>
 
         {/* Selección Turno */}
-        <div>
+        <div className="min-w-0">
           <label className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-400 mb-1">
             Turno
           </label>
-          <div className="relative">
+          <div className="relative min-w-0">
             <select
               value={selectedShift}
               onChange={(e) => handleShiftSelect(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-slate-900 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-indigo-600 cursor-pointer min-h-[44px]"
+              className="w-full max-w-full min-w-0 px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-slate-900 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-indigo-600 cursor-pointer min-h-[44px]"
             >
               <option value="ALL">✨ Todos los Turnos (Secciones Divididas)</option>
               {OFFICIAL_SHIFTS.map((sh) => (

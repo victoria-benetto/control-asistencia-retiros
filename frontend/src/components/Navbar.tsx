@@ -59,7 +59,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <>
-      <header className="bg-white/95 backdrop-blur-md border-b border-slate-200/80 sticky top-0 z-50 shadow-xs">
+      <header className="bg-white/95 backdrop-blur-md border-b border-slate-200/80 sticky top-0 z-50 shadow-xs pt-[env(safe-area-inset-top)]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between h-16 sm:h-18">
             {/* Logo y Marca VULPIARE */}
@@ -94,12 +94,13 @@ export const Navbar: React.FC<NavbarProps> = ({
               </div>
 
               <button
+                type="button"
                 onClick={onLogout}
                 title="Cerrar Sesión"
-                className="p-2.5 rounded-2xl text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition-colors active:scale-95 flex items-center gap-1.5 font-bold text-xs"
+                className="px-3 py-2 min-h-[40px] rounded-full bg-slate-100 hover:bg-rose-50 text-slate-700 hover:text-rose-600 transition-colors active:scale-95 flex items-center gap-1.5 font-extrabold text-xs shrink-0 cursor-pointer"
               >
-                <LogOut className="w-5 h-5 text-rose-500" />
-                <span className="hidden xs:inline">Salir</span>
+                <LogOut className="w-4 h-4 text-rose-500" />
+                <span>Salir</span>
               </button>
             </div>
           </div>
