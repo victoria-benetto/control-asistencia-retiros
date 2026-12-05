@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { Student, AttendanceRecord } from '../../types';
 import { PaymentReminderInfo } from '../../utils/paymentNotifications';
+import { isStudentMakeupDisabled } from '../../utils/plans';
 import { ParentTab } from './BottomNav';
 
 interface HomeTabProps {
@@ -130,6 +131,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({
     : null;
 
   const hasAuthorizedPeople = student.authorizedPeople && student.authorizedPeople.length > 0;
+  const makeupDisabled = isStudentMakeupDisabled(student);
 
   return (
     <div className="space-y-6">
@@ -263,8 +265,8 @@ export const HomeTab: React.FC<HomeTabProps> = ({
           </div>
         </div>
 
-        {/* Grilla de Métricas Mensuales (3 tarjetas con fondos suaves y bordes redondeados) */}
-        <div className="grid grid-cols-3 gap-2.5 pt-1">
+        {/* Grilla de Métricas Mensuales */}
+        <div className={`grid ${makeupDisabled ? 'grid-cols-2' : 'grid-cols-3'} gap-2.5 pt-1`}>
           {/* 1. Clases del mes */}
           <div className="bg-purple-50/80 border border-purple-100/80 rounded-2xl p-3 flex flex-col items-center justify-center text-center shadow-xs">
             <span className="text-lg sm:text-2xl font-black text-purple-900 leading-tight">
@@ -286,26 +288,30 @@ export const HomeTab: React.FC<HomeTabProps> = ({
           </div>
 
           {/* 3. Para recuperar */}
-          <div className="bg-rose-50/80 border border-rose-100/80 rounded-2xl p-3 flex flex-col items-center justify-center text-center shadow-xs">
-            <span className="text-lg sm:text-2xl font-black text-rose-800 leading-tight">
-              {monthlyMetrics.toRecoverClasses}
-            </span>
-            <span className="text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider text-rose-700 mt-0.5">
-              Para recuperar
-            </span>
-          </div>
+          {!makeupDisabled && (
+            <div className="bg-rose-50/80 border border-rose-100/80 rounded-2xl p-3 flex flex-col items-center justify-center text-center shadow-xs">
+              <span className="text-lg sm:text-2xl font-black text-rose-800 leading-tight">
+                {monthlyMetrics.toRecoverClasses}
+              </span>
+              <span className="text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider text-rose-700 mt-0.5">
+                Para recuperar
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Aviso de vencimiento de recuperatorios */}
-        <div className="p-3 rounded-2xl bg-amber-50/80 border border-amber-200/80 text-[11px] text-amber-900 flex items-start gap-2">
-          <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-          <p className="leading-snug">
-            Las clases ausentes se pueden recuperar dentro del mismo mes en curso; de lo contrario, se vencen al finalizar el período y no son acumulables.
-          </p>
-        </div>
+        {!makeupDisabled && (
+          <div className="p-3 rounded-2xl bg-amber-50/80 border border-amber-200/80 text-[11px] text-amber-900 flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <p className="leading-snug">
+              Las clases ausentes se pueden recuperar dentro del mismo mes en curso; de lo contrario, se vencen al finalizar el período y no son acumulables.
+            </p>
+          </div>
+        )}
 
         {/* Botón o Estado de "Recuperar una clase" */}
-        {monthlyMetrics.hasPendingMakeup ? (
+        {!makeupDisabled && (monthlyMetrics.hasPendingMakeup ? (
           <div className="p-3.5 rounded-2xl bg-purple-50 border border-purple-200 text-purple-950 space-y-2">
             <div className="flex items-center justify-between">
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-200/80 text-purple-900 text-xs font-black">
@@ -344,7 +350,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({
           <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 text-center text-xs text-slate-500 font-bold">
             No tenés clases pendientes para recuperar en este momento.
           </div>
-        )}
+        ))}
       </section>
 
       {/* 2. ESTADO DE LA CLASE DE HOY */}

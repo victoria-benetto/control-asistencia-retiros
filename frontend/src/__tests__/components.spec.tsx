@@ -5,7 +5,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { LoginView } from '../components/LoginView';
 import { Navbar } from '../components/Navbar';
 import { ParentPortal } from '../components/Parent/ParentPortal';
+import { HomeTab } from '../components/Parent/HomeTab';
 import { AttendanceTab } from '../components/Parent/AttendanceTab';
+import { MakeupClassModal } from '../components/Parent/MakeupClassModal';
 import { PickupsView } from '../components/Admin/PickupsView';
 import { Student, AdminUser, AttendanceRecord } from '../types';
 
@@ -601,6 +603,106 @@ describe('Frontend Component Unit & Integration Tests', () => {
           })
         );
       });
+    });
+  });
+
+  describe('Makeup disabled for 16:45 a 18 shift', () => {
+    const now = new Date();
+    const currentMonthStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+
+    const student1645: Student & { attendances: AttendanceRecord[] } = {
+      id: 'student-1645',
+      dni: '50111222',
+      firstName: 'Emma',
+      lastName: 'Peque',
+      shift: 'Lunes, miércoles y viernes de 16:45 a 18',
+      plan: 'DOS_VECES',
+      schedule: [
+        { day: 'LUNES', shift: 'Lunes, miércoles y viernes de 16:45 a 18' },
+        { day: 'MIERCOLES', shift: 'Lunes, miércoles y viernes de 16:45 a 18' },
+      ],
+      status: 'ACTIVE',
+      authorizedPeople: [],
+      attendances: [
+        {
+          id: 'abs-1645',
+          studentId: 'student-1645',
+          date: `${currentMonthStr}-02`,
+          shift: 'Lunes, miércoles y viernes de 16:45 a 18',
+          status: 'ABSENT',
+          isMakeup: false,
+        },
+      ],
+    };
+
+    it('hides all makeup metrics, notice, and button in HomeTab for 16:45 a 18 students', () => {
+      render(
+        <HomeTab
+          student={student1645}
+          mostRecentRecord={null}
+          isTodayClass={false}
+          formatDateNice={(d) => d}
+          onSelectTab={vi.fn()}
+          onOpenMakeupModal={vi.fn()}
+        />
+      );
+
+      expect(screen.getByText(/Clases del mes/i)).toBeInTheDocument();
+      expect(screen.getByText(/Asistidas/i)).toBeInTheDocument();
+      expect(screen.queryByText(/Para recuperar/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Las clases ausentes se pueden recuperar/i)).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /recuperar una clase/i })).not.toBeInTheDocument();
+    });
+
+    it('hides the makeup button in AttendanceTab for 16:45 a 18 students', () => {
+      render(
+        <AttendanceTab
+          student={student1645}
+          sortedAttendances={student1645.attendances}
+          formatDateNice={(d) => d}
+          onOpenMakeupModal={vi.fn()}
+          toRecoverClasses={1}
+          hasPendingMakeup={false}
+        />
+      );
+
+      expect(screen.queryByRole('button', { name: /recuperar clase/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /sin clases a recuperar/i })).not.toBeInTheDocument();
+    });
+
+    it('does not render MakeupClassModal for 16:45 a 18 students and excludes 16:45 a 18 as target for other shifts', () => {
+      const { container } = render(
+        <MakeupClassModal
+          isOpen={true}
+          onClose={vi.fn()}
+          student={student1645}
+          onSuccess={vi.fn()}
+        />
+      );
+      expect(container).toBeEmptyDOMElement();
+
+      const otherShiftStudent: Student & { attendances: AttendanceRecord[] } = {
+        ...student1645,
+        id: 'student-1730',
+        shift: 'Lunes, miércoles y viernes de 17:30 a 19',
+        schedule: [
+          { day: 'LUNES', shift: 'Lunes, miércoles y viernes de 17:30 a 19' },
+          { day: 'MIERCOLES', shift: 'Lunes, miércoles y viernes de 17:30 a 19' },
+        ],
+      };
+
+      render(
+        <MakeupClassModal
+          isOpen={true}
+          onClose={vi.fn()}
+          student={otherShiftStudent}
+          onSuccess={vi.fn()}
+        />
+      );
+
+      expect(screen.getByText(/Lunes, miércoles y viernes de 17:30 a 19/i)).toBeInTheDocument();
+      expect(screen.getByText(/Martes y Jueves de 16 a 18/i)).toBeInTheDocument();
+      expect(screen.queryByText(/16:45 a 18/i)).not.toBeInTheDocument();
     });
   });
 });

@@ -72,6 +72,26 @@ export function studentAttendsShift(student: { shift: string; schedule?: any }, 
   return schedule.some((e) => e.day === dayKey && e.shift === targetShift);
 }
 
+/**
+ * Turnos donde las clases de recuperación están deshabilitadas (ni para solicitar ni como destino).
+ */
+export function isMakeupDisabledShift(shift?: string | null): boolean {
+  if (!shift) return false;
+  return shift === OFFICIAL_SHIFTS[0] || shift.includes('16:45');
+}
+
+/**
+ * Indica si la alumna pertenece al turno con recuperatorios deshabilitados (16:45 a 18).
+ * Si tiene cronograma por días, aplica cuando todos sus horarios pertenecen a ese turno.
+ */
+export function isStudentMakeupDisabled(student: { shift?: string | null; schedule?: any }): boolean {
+  const schedule = Array.isArray(student.schedule) ? (student.schedule as ScheduleEntry[]) : null;
+  if (schedule && schedule.length > 0) {
+    return schedule.every((e) => isMakeupDisabledShift(e.shift));
+  }
+  return isMakeupDisabledShift(student.shift);
+}
+
 export function isNonCuotaConcept(concept?: string | null): boolean {
   if (!concept) return false;
   const c = concept.toLowerCase();

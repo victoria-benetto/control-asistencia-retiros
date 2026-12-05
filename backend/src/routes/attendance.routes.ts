@@ -2,7 +2,7 @@ import { Router, Request, Response } from 'express';
 import { prisma } from '../utils/prisma';
 import { getTodayDateString, getTodayDayName } from '../utils/date';
 import { OFFICIAL_SHIFTS } from './student.routes';
-import { studentAttendsShift } from '../utils/plans';
+import { studentAttendsShift, isMakeupDisabledShift, isStudentMakeupDisabled } from '../utils/plans';
 
 const router = Router();
 
@@ -246,6 +246,18 @@ router.post('/makeup-request', async (req: Request, res: Response) => {
 
     const targetShift = String(shift);
     const targetDate = String(date);
+
+    // 🔒 REGLA: El turno 16:45 a 18 no tiene habilitado el sistema de recuperación (ni origen ni destino)
+    if (isStudentMakeupDisabled(student)) {
+      return res.status(400).json({
+        error: 'Las clases de recuperación no están habilitadas para el turno de 16:45 a 18.',
+      });
+    }
+    if (isMakeupDisabledShift(targetShift)) {
+      return res.status(400).json({
+        error: 'El turno de 16:45 a 18 no está disponible para recuperar clases.',
+      });
+    }
 
     // 🔒 REGLA: Si ya tiene una clase de recuperación pendiente, está prohibido anotarse en otra
     const existingPending = await prisma.attendanceRecord.findFirst({

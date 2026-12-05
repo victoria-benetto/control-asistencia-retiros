@@ -2,7 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { X, Calendar, Clock, CheckCircle2, AlertCircle, RotateCw } from 'lucide-react';
 import { Student, AttendanceRecord, OFFICIAL_SHIFTS } from '../../types';
 import { requestMakeupClass } from '../../services/api';
-import { studentAttendsShift } from '../../utils/plans';
+import { studentAttendsShift, isMakeupDisabledShift, isStudentMakeupDisabled } from '../../utils/plans';
 
 interface MakeupClassModalProps {
   isOpen: boolean;
@@ -17,11 +17,12 @@ export const MakeupClassModal: React.FC<MakeupClassModalProps> = ({
   student,
   onSuccess,
 }) => {
-  if (!isOpen) return null;
+  if (!isOpen || isStudentMakeupDisabled(student)) return null;
 
-  // Filtrar o sugerir turnos diferentes al turno habitual de la alumna
-  const otherShifts = OFFICIAL_SHIFTS.filter((s) => s !== student.shift);
-  const initialShift = otherShifts.length > 0 ? otherShifts[0] : OFFICIAL_SHIFTS[0];
+  // Excluir turnos donde no se permiten recuperatorios (16:45 a 18) y sugerir uno distinto al habitual
+  const eligibleMakeupShifts = OFFICIAL_SHIFTS.filter((s) => !isMakeupDisabledShift(s));
+  const otherShifts = eligibleMakeupShifts.filter((s) => s !== student.shift);
+  const initialShift = otherShifts.length > 0 ? otherShifts[0] : eligibleMakeupShifts[0];
 
   const [selectedShift, setSelectedShift] = useState<string>(initialShift);
   const [selectedDate, setSelectedDate] = useState<string>('');
@@ -227,7 +228,7 @@ export const MakeupClassModal: React.FC<MakeupClassModalProps> = ({
               Paso 1: ¿A qué horario vas a asistir?
             </label>
             <div className="grid grid-cols-1 gap-2">
-              {OFFICIAL_SHIFTS.map((sh) => {
+              {eligibleMakeupShifts.map((sh) => {
                 const isSelected = selectedShift === sh;
                 const isHabitual = student.shift === sh;
 

@@ -11,6 +11,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { Student, AttendanceRecord } from '../../types';
+import { isStudentMakeupDisabled } from '../../utils/plans';
 
 interface AttendanceTabProps {
   student: Student;
@@ -35,7 +36,8 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
     return sortedAttendances.filter((a) => a.isMakeup);
   }, [sortedAttendances]);
 
-  const canRecover = toRecoverClasses > 0 && !hasPendingMakeup;
+  const makeupDisabled = isStudentMakeupDisabled(student);
+  const canRecover = !makeupDisabled && toRecoverClasses > 0 && !hasPendingMakeup;
 
   return (
     <div className="space-y-4">
@@ -48,7 +50,7 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
           </h2>
         </div>
 
-        {canRecover ? (
+        {!makeupDisabled && (canRecover ? (
           <button
             type="button"
             onClick={onOpenMakeupModal}
@@ -73,11 +75,11 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
               {hasPendingMakeup ? 'Recuperatorio ya agendado' : 'Sin clases a recuperar (0)'}
             </span>
           </button>
-        )}
+        ))}
       </div>
 
       {/* Sección destacada: TODAS las clases de recuperación agendadas */}
-      {allMakeupRecords.length > 0 && (
+      {!makeupDisabled && allMakeupRecords.length > 0 && (
         <section aria-label="Clases de recuperación agendadas" className="bg-purple-50/80 rounded-3xl p-4 sm:p-5 border border-purple-200 shadow-xs space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">

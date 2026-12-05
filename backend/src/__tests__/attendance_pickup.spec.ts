@@ -365,4 +365,66 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
       }
     }
   }, 20000);
+
+  it('POST /api/attendance/makeup-request rejects 16:45 a 18 as origin or destination shift', async () => {
+    const disabledShift = 'Lunes, miércoles y viernes de 16:45 a 18';
+    const otherShift = 'Lunes y miércoles de 8 a 10';
+    const dni1645 = `92${Date.now().toString().slice(-6)}`;
+    const dniOther = `93${Date.now().toString().slice(-6)}`;
+
+    const s1645Res = await request(app)
+      .post('/api/admin/students')
+      .set('x-user-dni', '44122509')
+      .send({
+        firstName: 'Sofía',
+        lastName: 'Turno1645Test',
+        dni: dni1645,
+        shift: disabledShift,
+        status: 'ACTIVE',
+      });
+    const sOtherRes = await request(app)
+      .post('/api/admin/students')
+      .set('x-user-dni', '44122509')
+      .send({
+        firstName: 'Camila',
+        lastName: 'OtroTurnoTest',
+        dni: dniOther,
+        shift: otherShift,
+        status: 'ACTIVE',
+      });
+
+    const id1645 = s1645Res.body.id;
+    const idOther = sOtherRes.body.id;
+
+    try {
+      // Alumna de 16:45 a 18 no puede solicitar recuperatorio
+      const originRes = await request(app)
+        .post('/api/attendance/makeup-request')
+        .send({
+          studentId: id1645,
+          date: '2026-11-12',
+          shift: 'Martes y Jueves de 16 a 18',
+        });
+      expect(originRes.status).toBe(400);
+      expect(originRes.body.error).toContain('16:45 a 18');
+
+      // Alumna de otro turno no puede elegir 16:45 a 18 como destino
+      const destRes = await request(app)
+        .post('/api/attendance/makeup-request')
+        .send({
+          studentId: idOther,
+          date: '2026-11-13',
+          shift: disabledShift,
+        });
+      expect(destRes.status).toBe(400);
+      expect(destRes.body.error).toContain('16:45 a 18');
+    } finally {
+      if (id1645) {
+        await request(app).delete(`/api/admin/students/${id1645}`).set('x-user-dni', '44122509');
+      }
+      if (idOther) {
+        await request(app).delete(`/api/admin/students/${idOther}`).set('x-user-dni', '44122509');
+      }
+    }
+  }, 20000);
 });
