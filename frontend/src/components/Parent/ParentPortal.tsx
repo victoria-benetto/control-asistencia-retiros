@@ -529,6 +529,13 @@ export const ParentPortal: React.FC<ParentPortalProps> = ({ student, onLogout })
     }
   };
 
+  const handleSelectTab = (tab: ParentTab) => {
+    setActiveTab(tab);
+    if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+      window.scrollTo({ top: 0, behavior: tab === activeTab ? 'smooth' : 'auto' });
+    }
+  };
+
   return (
     <div className="min-h-[100dvh] bg-[#fdf7ff] text-slate-900 antialiased pb-28">
       {/* Header fijo superior modular */}
@@ -542,7 +549,7 @@ export const ParentPortal: React.FC<ParentPortalProps> = ({ student, onLogout })
             mostRecentRecord={mostRecentRecord}
             isTodayClass={Boolean(isTodayClass)}
             formatDateNice={formatDateNice}
-            onSelectTab={setActiveTab}
+            onSelectTab={handleSelectTab}
             onOpenMakeupModal={() => setMakeupModalOpen(true)}
             onCancelMakeup={handleCancelMakeup}
             reminderInfo={reminderInfo}
@@ -621,7 +628,7 @@ export const ParentPortal: React.FC<ParentPortalProps> = ({ student, onLogout })
       </main>
 
       {/* Barra de navegación inferior */}
-      <BottomNav activeTab={activeTab} onSelectTab={setActiveTab} />
+      <BottomNav activeTab={activeTab} onSelectTab={handleSelectTab} />
 
       {/* Modal de Recuperatorio */}
       <MakeupClassModal

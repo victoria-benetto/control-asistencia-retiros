@@ -59,6 +59,13 @@ export function App() {
     }
   };
 
+  const handleSelectAdminTab = (tab: string) => {
+    setActiveTab(tab);
+    if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+      window.scrollTo({ top: 0, behavior: tab === activeTab ? 'smooth' : 'auto' });
+    }
+  };
+
   const handleLogout = () => {
     setCurrentUser(null);
     setParentStudent(null);
@@ -94,7 +101,7 @@ export function App() {
         <Navbar
           user={currentUser}
           activeTab={activeTab}
-          setActiveTab={setActiveTab}
+          setActiveTab={handleSelectAdminTab}
           onLogout={handleLogout}
         />
 
@@ -104,7 +111,7 @@ export function App() {
               shift={selectedShift}
               user={currentUser}
               onShiftChange={(newShift) => setSelectedShift(newShift)}
-              onNavigateToPickups={() => setActiveTab('pickups')}
+              onNavigateToPickups={() => handleSelectAdminTab('pickups')}
             />
           )}
 
@@ -129,7 +136,7 @@ export function App() {
               user={currentUser}
               onNavigateToRegisterPayment={(studentId) => {
                 setSelectedPaymentStudentId(studentId);
-                setActiveTab('register-payment');
+                handleSelectAdminTab('register-payment');
               }}
             />
           )}
@@ -138,7 +145,7 @@ export function App() {
             <RegisterPaymentView
               user={currentUser}
               preselectedStudentId={selectedPaymentStudentId}
-              onBack={() => setActiveTab('payments')}
+              onBack={() => handleSelectAdminTab('payments')}
             />
           )}
 
@@ -157,7 +164,7 @@ export function App() {
           {activeTab === 'reports' && isSuperAdmin && (
             <RevenueReportsView
               user={currentUser}
-              onNavigateToExpenses={() => setActiveTab('expenses')}
+              onNavigateToExpenses={() => handleSelectAdminTab('expenses')}
             />
           )}
 

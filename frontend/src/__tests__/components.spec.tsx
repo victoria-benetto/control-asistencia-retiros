@@ -835,5 +835,39 @@ describe('Frontend Component Unit & Integration Tests', () => {
       fireEvent.change(select, { target: { value: 'ALL' } });
       expect(screen.getByText(/Historial de Asistencias \(3\)/i)).toBeInTheDocument();
     });
+
+    it('ParentPortal scrolls back to top when switching or re-tapping bottom navigation tabs', () => {
+      const scrollToSpy = vi.fn();
+      window.scrollTo = scrollToSpy;
+
+      global.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => [],
+      });
+
+      const mockStudent: Student & { attendances: AttendanceRecord[] } = {
+        id: 'student-scroll-1',
+        dni: '52041890',
+        firstName: 'Emma',
+        lastName: 'López',
+        shift: 'Lunes, miércoles y viernes de 16:45 a 18',
+        status: 'ACTIVE',
+        termsAcceptedAt: new Date().toISOString(),
+        termsVersion: '2026.11',
+        authorizedPeople: [],
+        attendances: [],
+      };
+
+      render(<ParentPortal student={mockStudent} onLogout={vi.fn()} />);
+
+      fireEvent.click(screen.getByRole('button', { name: /pestaña pagos/i }));
+      expect(scrollToSpy).toHaveBeenCalledWith({ top: 0, behavior: 'auto' });
+
+      fireEvent.click(screen.getByRole('button', { name: /pestaña pagos/i }));
+      expect(scrollToSpy).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' });
+
+      fireEvent.click(screen.getByRole('button', { name: /pestaña asistencias/i }));
+      expect(scrollToSpy).toHaveBeenCalledWith({ top: 0, behavior: 'auto' });
+    });
   });
 });
