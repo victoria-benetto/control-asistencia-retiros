@@ -11,6 +11,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { Student, PaymentRecord } from '../../types';
+import { PreviousUnpaidMonth } from '../../utils/plans';
 import { PaymentReminderInfo } from '../../utils/paymentNotifications';
 
 export interface MonthSummary {
@@ -40,6 +41,7 @@ interface PaymentsTabProps {
   currentExpectedFee: number;
   currentMonthPaid: number;
   currentRemainingDebt: number;
+  previousUnpaidMonths?: PreviousUnpaidMonth[];
   currentMonthSurplusChild: any;
   currentMonthConcept: string;
   currentMonthReceipt: string | null;
@@ -61,6 +63,7 @@ export const PaymentsTab: React.FC<PaymentsTabProps> = ({
   currentExpectedFee,
   currentMonthPaid,
   currentRemainingDebt,
+  previousUnpaidMonths = [],
   currentMonthSurplusChild,
   currentMonthConcept,
   currentMonthReceipt,
@@ -141,6 +144,69 @@ export const PaymentsTab: React.FC<PaymentsTabProps> = ({
             )}
           </div>
         )}
+
+        {/* Recuadro de Meses Previos Adeudados (arriba del período en curso) */}
+        {previousUnpaidMonths.length > 0 && (() => {
+          const totalPreviousDebt = previousUnpaidMonths.reduce((sum, item) => sum + item.remainingDebt, 0);
+          const formattedMonthsList = previousUnpaidMonths
+            .map((item) => formatMonthNice(item.month))
+            .join(', ');
+          const hasPartialPayment = previousUnpaidMonths.some((item) => item.paidAmount > 0);
+
+          return (
+            <div
+              role="alert"
+              aria-label="Meses previos adeudados"
+              className="rounded-3xl bg-rose-50 border border-rose-200 p-4 sm:p-5 shadow-[0_4px_20px_-2px_rgba(225,29,72,0.08)] space-y-3"
+            >
+              <div className="flex items-start gap-3">
+                <div className="w-9 h-9 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0 shadow-2xs">
+                  <AlertCircle className="w-5 h-5" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-xs font-black uppercase tracking-wider text-rose-700">
+                    {previousUnpaidMonths.length === 1 ? 'Adeuda mes:' : 'Adeuda meses:'}
+                  </p>
+                  <p className="text-sm sm:text-base font-black text-rose-950 leading-snug mt-0.5">
+                    {formattedMonthsList}
+                  </p>
+                </div>
+              </div>
+
+              {previousUnpaidMonths.length > 1 && (
+                <div className="space-y-1.5 pl-1">
+                  {previousUnpaidMonths.map((item) => (
+                    <div
+                      key={item.month}
+                      className="flex items-center justify-between text-xs font-bold text-rose-900 bg-white/60 px-3 py-1.5 rounded-xl border border-rose-200/60"
+                    >
+                      <span>{formatMonthNice(item.month)}</span>
+                      <span className="font-black text-rose-700">
+                        ${item.remainingDebt.toLocaleString('es-AR')}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="bg-white/85 rounded-2xl px-4 py-3 border border-rose-200/80 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-rose-600 block">
+                    Total adeudado hasta la fecha
+                  </span>
+                  <span className="text-[11px] text-rose-800/80 font-medium block">
+                    {hasPartialPayment
+                      ? 'Saldo pendiente de meses anteriores'
+                      : 'Incluye 10% de recargo por vencimiento'}
+                  </span>
+                </div>
+                <p className="text-xl sm:text-2xl font-black text-rose-700 whitespace-nowrap shrink-0">
+                  ${totalPreviousDebt.toLocaleString('es-AR')}
+                </p>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Tarjeta Destacada de Cuota del Período en Curso */}
         <div className="bg-white rounded-3xl p-5 sm:p-6 shadow-[0_4px_20px_-2px_rgba(30,27,38,0.06)] border border-purple-50 space-y-3.5">

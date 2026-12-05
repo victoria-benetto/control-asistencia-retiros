@@ -131,7 +131,7 @@ describe('Frontend Component Unit & Integration Tests', () => {
         {
           id: 'att-3',
           studentId: 's-1',
-          date: '2026-11-03',
+          date: `${currentMonthStr}-03`,
           status: 'ABSENT',
         },
       ],
@@ -219,6 +219,46 @@ describe('Frontend Component Unit & Integration Tests', () => {
       expect(screen.queryByText(/Atención a familias/i)).not.toBeInTheDocument();
     });
 
+    it('muestra recuadro rojo de meses previos adeudados arriba del período en curso en Pagos', async () => {
+      const onLogout = vi.fn();
+      global.fetch = vi.fn().mockImplementation((url: string) => {
+        if (url.includes('/api/payments/concepts')) {
+          return Promise.resolve({
+            ok: true,
+            json: async () => [{ id: 'c1', name: 'Cuota Mensual', amount: 40000, isActive: true }],
+          });
+        }
+        if (url.includes('/api/payments')) {
+          return Promise.resolve({
+            ok: true,
+            json: async () => [],
+          });
+        }
+        return Promise.resolve({ ok: true, json: async () => [] });
+      });
+
+      const studentWithDebt = {
+        ...mockStudent,
+        plan: 'TRES_VECES',
+        monthlyFee: 40000,
+        createdAt: '2026-10-05T02:01:54.872Z',
+      };
+
+      render(<ParentPortal student={studentWithDebt} onLogout={onLogout} />);
+
+      const pagosTabBtn = screen.getByRole('button', { name: /pestaña pagos/i });
+      fireEvent.click(pagosTabBtn);
+
+      await waitFor(() => {
+        const alertBox = screen.getByRole('alert', { name: /meses previos adeudados/i });
+        expect(alertBox).toBeInTheDocument();
+        expect(alertBox).toHaveTextContent(/Adeuda mes/i);
+        expect(alertBox).toHaveTextContent(/Noviembre.*2026/i);
+        expect(alertBox).toHaveTextContent(/\$44\.000/);
+        expect(alertBox).toHaveTextContent(/Total adeudado hasta la fecha/i);
+      });
+    });
+
     it('switches between bottom navigation tabs (Inicio, Pagos, Asistencias) and opens makeup modal', async () => {
       const onLogout = vi.fn();
       global.fetch = vi.fn().mockImplementation((url: string) => {
@@ -279,7 +319,7 @@ describe('Frontend Component Unit & Integration Tests', () => {
           {
             id: 'att-absent-1',
             studentId: 'student-test-1',
-            date: '2026-11-03',
+            date: `${currentMonthStr}-03`,
             shift: 'MARTES Y JUEVES 17:00 A 19:00',
             status: 'ABSENT',
             isMakeup: false,
@@ -287,7 +327,7 @@ describe('Frontend Component Unit & Integration Tests', () => {
           {
             id: 'makeup-rec-1',
             studentId: 'student-test-1',
-            date: '2026-11-04',
+            date: `${currentMonthStr}-04`,
             shift: 'Lunes y miércoles de 8 a 10',
             makeupShift: 'Lunes y miércoles de 8 a 10',
             status: 'PENDING',
@@ -312,7 +352,7 @@ describe('Frontend Component Unit & Integration Tests', () => {
               {
                 id: 'att-absent-1',
                 studentId: 'student-test-1',
-                date: '2026-11-03',
+                date: `${currentMonthStr}-03`,
                 shift: 'MARTES Y JUEVES 17:00 A 19:00',
                 status: 'ABSENT',
                 isMakeup: false,

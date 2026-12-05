@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { CheckCircle2, Clock, AlertCircle, Bell, X } from 'lucide-react';
 import { Student, AttendanceRecord, PaymentRecord, PaymentConcept } from '../../types';
-import { isNonCuotaConcept, isClaseSueltaConcept } from '../../utils/plans';
+import { isNonCuotaConcept, isClaseSueltaConcept, calculatePreviousUnpaidMonths } from '../../utils/plans';
 import { getPayments, getPaymentConcepts, cancelMakeupClass, getStudentAttendances, getStudentById, acceptStudentTerms } from '../../services/api';
 import { TermsAndConditionsModal } from './TermsAndConditionsModal';
 import { ParentHeader } from './ParentHeader';
@@ -260,6 +260,27 @@ export const ParentPortal: React.FC<ParentPortalProps> = ({ student, onLogout })
   }, [currentMonthCuotaPayments, student.plan, student.monthlyFee, defaultMonthlyFee, currentDayOfMonth]);
 
   const currentRemainingDebt = Math.max(0, currentExpectedFee - currentMonthPaid);
+
+  // Meses previos al mes en curso con cuota adeudada (+10% de recargo por vencimiento)
+  const previousUnpaidMonths = useMemo(() => {
+    if (loadingPayments) return [];
+    return calculatePreviousUnpaidMonths({
+      studentPlan: currentStudent.plan,
+      studentMonthlyFee: currentStudent.monthlyFee,
+      studentCreatedAt: currentStudent.createdAt,
+      defaultMonthlyFee,
+      currentMonthStr,
+      payments,
+    });
+  }, [
+    loadingPayments,
+    currentStudent.plan,
+    currentStudent.monthlyFee,
+    currentStudent.createdAt,
+    defaultMonthlyFee,
+    currentMonthStr,
+    payments,
+  ]);
 
   const currentMonthSurplusChild = useMemo(() => {
     const parentIds = currentMonthCuotaPayments.map((p) => p.id);
@@ -540,6 +561,7 @@ export const ParentPortal: React.FC<ParentPortalProps> = ({ student, onLogout })
             currentExpectedFee={currentExpectedFee}
             currentMonthPaid={currentMonthPaid}
             currentRemainingDebt={currentRemainingDebt}
+            previousUnpaidMonths={previousUnpaidMonths}
             currentMonthSurplusChild={currentMonthSurplusChild}
             currentMonthConcept={currentMonthConcept}
             currentMonthReceipt={currentMonthReceipt}

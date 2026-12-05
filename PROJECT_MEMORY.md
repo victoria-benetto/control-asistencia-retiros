@@ -4,6 +4,39 @@ Memoria persistente del proyecto para seguimiento de arquitectura, decisiones y 
 
 ---
 
+## 🧾 Alerta de Meses Previos Adeudados en Portal Alumna (`PaymentsTab`)
+**Fecha**: 4 de Diciembre 2026
+**Detalle**:
+- Se agregó un recuadro rojo (`role="alert"`) arriba de la tarjeta del período en curso en [PaymentsTab.tsx](file:///c:/Users/Cami/Documents/antigravity/friendly-curie/frontend/src/components/Parent/PaymentsTab.tsx) cuando la alumna posee cuotas impagas de meses anteriores.
+- Muestra `"Adeuda mes:"` / `"Adeuda meses:"` con el listado cronológico de todos los meses previos impagos (y desglose individual si son más de 1) y el **Total adeudado hasta la fecha** (sumando únicamente meses previos vencidos con +10% de recargo o saldo restante parcial, manteniendo el mes actual separado abajo).
+- Regla de inicio: evalúa desde **Noviembre 2026** (`PAYMENT_TRACKING_START_MONTH = '2026-11'`) o el mes de alta de la alumna (`student.createdAt`) si ingresó después, excluyendo planes `LIBERADO` y `CLASE_SUELTA`.
+- Evita parpadeos falsos esperando a que `loadingPayments` finalice antes de mostrar deuda.
+
+---
+
+## 🔔 Web Push en Producción 100% Verificado (Android FCM + iOS Apple Push)
+**Fecha**: 4 de Diciembre 2026
+**Resolución de Causa Raíz**:
+- El diagnóstico en vivo (`GET /api/notifications/status`) detectó que `VAPID_PRIVATE_KEY` en Vercel tenía 42 caracteres en lugar de 43 (`Vapid private key should be 32 bytes long when decoded`).
+- Corregida la variable en Vercel + Redeploy: `vapidReady: true`, `error: null`.
+
+### 📦 Mejoras Desplegadas en `main` y `develop` (`12c8c72`):
+1. **Sanitización y Blindaje (`backend/src/utils/webPush.ts`)**:
+   - Limpieza automática de espacios/comillas en env vars VAPID y auto-prefijo `mailto:` en `VAPID_SUBJECT`.
+   - `getWebPushStatus()` para diagnóstico sin exponer secretos.
+2. **Eliminación de N+1 en Cron (`backend/src/utils/paymentReminderCron.ts`)**:
+   - Carga paralela en una sola ronda de consultas (`Promise.all`), reduciendo ejecución de ~18.5s a **1.1s**.
+3. **Endpoints de Diagnóstico y Prueba (`backend/src/routes/notification.routes.ts`)**:
+   - `GET /api/notifications/status` y `POST /api/notifications/test-push` (protegido para `SUPER_ADMIN`).
+4. **Respaldo Programado en GitHub Actions (`.github/workflows/payment-reminders-cron.yml`)**:
+   - Cron configurado los días **9, 10, 15, 20 y 25** a las **10:00 AM hora argentina** (`0 13 9,10,15,20,25 * *` UTC) contra `https://vulpiareasistencias.vercel.app/api/notifications/cron/send-payment-reminders`.
+5. **Verificación Real en Dispositivos**:
+   - Android (Chrome + Samsung Internet - Arabella Di Salvo): **201 Created** y confirmadas visualmente por el usuario.
+   - iOS Safari (Paulina Camenforte y Florencia Martinez Aquino): **201 Created** en Apple Push (`web.push.apple.com`).
+   - 38/38 tests de backend pasando.
+
+---
+
 ## 🎨 Optimización Visual UI Mobile (Portal Alumna - HomeTab y PaymentsTab)
 **Fecha**: 21 de Noviembre 2026
 **Autorización**: Aprobado por el usuario explícitamente tras validar la propuesta visual ajustada.

@@ -50,6 +50,7 @@ export interface Student {
   schedule?: { day: string; shift: string }[] | null;
   termsAcceptedAt?: string | null;
   termsVersion?: string | null;
+  createdAt?: string;
   authorizedPeople: AuthorizedPerson[];
   attendances?: AttendanceRecord[];
 }

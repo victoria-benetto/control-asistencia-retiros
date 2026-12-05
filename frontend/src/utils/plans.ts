@@ -100,6 +100,116 @@ export const isClaseSueltaConcept = (concept?: string | null): boolean => {
   return c.includes('clase suelta') || c.includes('suelta');
 };
 
+export interface PreviousUnpaidMonth {
+  month: string; // Formato YYYY-MM
+  expectedAmount: number;
+  paidAmount: number;
+  remainingDebt: number;
+}
+
+// Primer mes desde el cual se registran y controlan cuotas mensuales en el sistema
+export const PAYMENT_TRACKING_START_MONTH = '2026-11';
+
+/**
+ * Calcula todos los meses previos al mes en curso en los que la alumna registra deuda.
+ * - Comienza desde Noviembre 2026 o desde el mes de alta de la alumna (lo que sea posterior).
+ * - Los meses previos sin pagos se calculan con el 10% de recargo por vencimiento.
+ * - Excluye planes LIBERADO y CLASE_SUELTA.
+ */
+export function calculatePreviousUnpaidMonths(params: {
+  studentPlan?: string | null;
+  studentMonthlyFee?: number | null;
+  studentCreatedAt?: string | null;
+  defaultMonthlyFee: number;
+  currentMonthStr: string;
+  payments: Array<{
+    month: string;
+    amount: number;
+    expectedAmount?: number | null;
+    concept?: string | null;
+  }>;
+}): PreviousUnpaidMonth[] {
+  const {
+    studentPlan,
+    studentMonthlyFee,
+    studentCreatedAt,
+    defaultMonthlyFee,
+    currentMonthStr,
+    payments,
+  } = params;
+
+  if (studentPlan === 'LIBERADO' || studentPlan === 'CLASE_SUELTA') {
+    return [];
+  }
+
+  const baseFee =
+    studentMonthlyFee && studentMonthlyFee > 0
+      ? studentMonthlyFee
+      : studentPlan && STUDENT_PLANS[studentPlan as StudentPlan]
+        ? STUDENT_PLANS[studentPlan as StudentPlan].fee
+        : defaultMonthlyFee;
+
+  if (!baseFee || baseFee <= 0) {
+    return [];
+  }
+
+  let startMonth = PAYMENT_TRACKING_START_MONTH;
+  if (studentCreatedAt) {
+    const parsedDate = new Date(studentCreatedAt);
+    if (!Number.isNaN(parsedDate.getTime())) {
+      const createdMonth = `${parsedDate.getFullYear()}-${String(parsedDate.getMonth() + 1).padStart(2, '0')}`;
+      if (createdMonth > startMonth) {
+        startMonth = createdMonth;
+      }
+    }
+  }
+
+  if (startMonth >= currentMonthStr) {
+    return [];
+  }
+
+  const [startYear, startM] = startMonth.split('-').map(Number);
+  const [curYear, curM] = currentMonthStr.split('-').map(Number);
+  if (!startYear || !startM || !curYear || !curM) {
+    return [];
+  }
+
+  const result: PreviousUnpaidMonth[] = [];
+  let y = startYear;
+  let m = startM;
+
+  while (y < curYear || (y === curYear && m < curM)) {
+    const mStr = `${y}-${String(m).padStart(2, '0')}`;
+    const monthPayments = payments.filter(
+      (p) => p.month === mStr && (!isNonCuotaConcept(p.concept) || isClaseSueltaConcept(p.concept))
+    );
+    const paidAmount = monthPayments.reduce((sum, p) => sum + (p.amount || 0), 0);
+
+    const expectedAmount =
+      monthPayments.length > 0 && monthPayments[0].expectedAmount && monthPayments[0].expectedAmount > 0
+        ? monthPayments[0].expectedAmount
+        : Math.round(baseFee * 1.1);
+
+    const remainingDebt = Math.max(0, expectedAmount - paidAmount);
+    if (remainingDebt > 0) {
+      result.push({
+        month: mStr,
+        expectedAmount,
+        paidAmount,
+        remainingDebt,
+      });
+    }
+
+    m += 1;
+    if (m > 12) {
+      m = 1;
+      y += 1;
+    }
+  }
+
+  return result;
+}
+
 export const isLiberadoConcept = (concept?: string | null): boolean => {
   if (!concept) return false;
   const c = concept.toLowerCase();

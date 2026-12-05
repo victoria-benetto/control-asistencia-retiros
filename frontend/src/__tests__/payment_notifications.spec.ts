@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { calculatePreviousUnpaidMonths } from '../utils/plans';
 import {
   getPaymentReminderInfo,
   checkAndTriggerPaymentNotification,
@@ -116,5 +117,105 @@ describe('Payment Reminder Notifications (Días 9, 10, 15, 20 y 25)', () => {
   it('retorna false limpiamente si el entorno no soporta ServiceWorker o PushManager', async () => {
     const res = await subscribeStudentToPush('student-1');
     expect(res).toBe(false);
+  });
+});
+
+describe('Cálculo de Meses Previos Adeudados (calculatePreviousUnpaidMonths)', () => {
+  it('detecta Noviembre 2026 impago con +10% de recargo estando en Diciembre 2026', () => {
+    const result = calculatePreviousUnpaidMonths({
+      studentPlan: 'TRES_VECES',
+      studentMonthlyFee: 40000,
+      studentCreatedAt: '2026-10-05T02:01:54.872Z',
+      defaultMonthlyFee: 37000,
+      currentMonthStr: '2026-12',
+      payments: [],
+    });
+
+    expect(result).toHaveLength(1);
+    expect(result[0]).toEqual({
+      month: '2026-11',
+      expectedAmount: 44000,
+      paidAmount: 0,
+      remainingDebt: 44000,
+    });
+  });
+
+  it('no marca deuda previa si la alumna pagó Noviembre en término al valor base', () => {
+    const result = calculatePreviousUnpaidMonths({
+      studentPlan: 'DOS_VECES',
+      studentMonthlyFee: 37000,
+      studentCreatedAt: '2026-10-05T02:01:54.872Z',
+      defaultMonthlyFee: 37000,
+      currentMonthStr: '2026-12',
+      payments: [{ month: '2026-11', amount: 37000, expectedAmount: 37000, concept: 'Cuota Mensual' }],
+    });
+
+    expect(result).toEqual([]);
+  });
+
+  it('no marca Noviembre adeudado si la alumna fue dada de alta en Diciembre 2026', () => {
+    const result = calculatePreviousUnpaidMonths({
+      studentPlan: 'TRES_VECES',
+      studentMonthlyFee: 40000,
+      studentCreatedAt: '2026-12-02T15:00:00.000Z',
+      defaultMonthlyFee: 37000,
+      currentMonthStr: '2026-12',
+      payments: [],
+    });
+
+    expect(result).toEqual([]);
+  });
+
+  it('acumula múltiples meses previos impagos respetando meses pagos intermedios', () => {
+    const result = calculatePreviousUnpaidMonths({
+      studentPlan: 'TRES_VECES',
+      studentMonthlyFee: 40000,
+      studentCreatedAt: '2026-10-05T02:01:54.872Z',
+      defaultMonthlyFee: 37000,
+      currentMonthStr: '2027-02',
+      payments: [{ month: '2026-12', amount: 40000, expectedAmount: 40000, concept: 'Cuota Mensual' }],
+    });
+
+    expect(result.map((r) => r.month)).toEqual(['2026-11', '2027-01']);
+    const total = result.reduce((sum, r) => sum + r.remainingDebt, 0);
+    expect(total).toBe(88000);
+  });
+
+  it('calcula saldo restante en pagos parciales de meses previos', () => {
+    const result = calculatePreviousUnpaidMonths({
+      studentPlan: 'TRES_VECES',
+      studentMonthlyFee: 40000,
+      studentCreatedAt: '2026-10-05T02:01:54.872Z',
+      defaultMonthlyFee: 37000,
+      currentMonthStr: '2026-12',
+      payments: [{ month: '2026-11', amount: 20000, expectedAmount: 40000, concept: 'Cuota Mensual' }],
+    });
+
+    expect(result).toHaveLength(1);
+    expect(result[0].remainingDebt).toBe(20000);
+  });
+
+  it('excluye planes LIBERADO y CLASE_SUELTA', () => {
+    expect(
+      calculatePreviousUnpaidMonths({
+        studentPlan: 'LIBERADO',
+        studentMonthlyFee: 0,
+        studentCreatedAt: '2026-10-05T02:01:54.872Z',
+        defaultMonthlyFee: 37000,
+        currentMonthStr: '2026-12',
+        payments: [],
+      })
+    ).toEqual([]);
+
+    expect(
+      calculatePreviousUnpaidMonths({
+        studentPlan: 'CLASE_SUELTA',
+        studentMonthlyFee: 10000,
+        studentCreatedAt: '2026-10-05T02:01:54.872Z',
+        defaultMonthlyFee: 37000,
+        currentMonthStr: '2026-12',
+        payments: [],
+      })
+    ).toEqual([]);
   });
 });
