@@ -2,6 +2,7 @@ import { describe, it, expect, afterAll } from 'vitest';
 import request from 'supertest';
 import app from '../index';
 import { prisma } from '../utils/prisma';
+import { normalizeVapidSubject } from '../utils/webPush';
 
 describe('Web Push Notifications API Tests', () => {
   const testEndpoint = 'https://fcm.googleapis.com/fcm/send/test-sub-token-' + Date.now();
@@ -163,6 +164,31 @@ describe('Web Push Notifications API Tests', () => {
       } finally {
         process.env.CRON_SECRET = originalSecret;
       }
+    });
+  });
+
+  describe('Diagnostics & Subject Sanitization', () => {
+    it('normalizes VAPID_SUBJECT adding mailto: automatically and stripping quotes/spaces', () => {
+      expect(normalizeVapidSubject('camilamanita3@gmail.com')).toBe('mailto:camilamanita3@gmail.com');
+      expect(normalizeVapidSubject(' "camilamanita3@gmail.com" ')).toBe('mailto:camilamanita3@gmail.com');
+      expect(normalizeVapidSubject('mailto:test@vulpiare.com')).toBe('mailto:test@vulpiare.com');
+      expect(normalizeVapidSubject('')).toBe('mailto:soporte@vulpiare.com');
+    });
+
+    it('GET /api/notifications/status returns diagnostic status without exposing private key', async () => {
+      const res = await request(app).get('/api/notifications/status');
+      expect(res.status).toBe(200);
+      expect(res.body.webPushModuleLoaded).toBe(true);
+      expect(res.body.vapidReady).toBe(true);
+      expect(res.body.hasPublicKey).toBe(true);
+      expect(res.body.hasPrivateKey).toBe(true);
+      expect(typeof res.body.totalSubscriptions).toBe('number');
+      expect(res.body.privateKey).toBeUndefined();
+    });
+
+    it('POST /api/notifications/test-push requires SuperAdmin authentication', async () => {
+      const res = await request(app).post('/api/notifications/test-push').send({ dni: '58282301' });
+      expect(res.status).toBe(401);
     });
   });
 });

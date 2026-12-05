@@ -1,5 +1,5 @@
 import { prisma } from './prisma';
-import { sendPushToStudent } from './webPush';
+import { sendPushToSubscriptions, getWebPushStatus, StoredPushSubscription } from './webPush';
 import { STUDENT_PLANS, isNonCuotaConcept, isClaseSueltaConcept } from './plans';
 
 export interface ReminderDispatchResult {
@@ -7,6 +7,8 @@ export interface ReminderDispatchResult {
   day: number;
   month: string;
   reason?: string;
+  vapidReady?: boolean;
+  vapidError?: string | null;
   totalActiveStudents: number;
   unpaidStudentsCount: number;
   pushAttempts: number;
@@ -116,34 +118,54 @@ export async function runPaymentRemindersCron(options?: {
     body: 'Recordá revisar el estado de tu cuota en el portal de Vulpiare.',
   };
 
-  // 1. Obtener todas las alumnas activas
-  const activeStudents = await prisma.student.findMany({
-    where: { status: 'ACTIVE' },
-    select: {
-      id: true,
-      firstName: true,
-      lastName: true,
-      plan: true,
-      monthlyFee: true,
-    },
-  });
-
-  // Obtener concepto de cuota por defecto
-  const cuotaConcept = await prisma.paymentConcept.findFirst({
-    where: { isActive: true, name: { contains: 'cuota', mode: 'insensitive' } },
-  }).catch(() => null);
+  // 1. Obtener alumnas activas, concepto cuota, pagos del mes y todas las suscripciones en paralelo (sin N+1)
+  const [activeStudents, cuotaConcept, monthPayments, allSubscriptions] = await Promise.all([
+    prisma.student.findMany({
+      where: { status: 'ACTIVE' },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        plan: true,
+        monthlyFee: true,
+      },
+    }),
+    prisma.paymentConcept.findFirst({
+      where: { isActive: true, name: { contains: 'cuota', mode: 'insensitive' } },
+    }).catch(() => null),
+    prisma.paymentRecord.findMany({
+      where: { month },
+      select: {
+        studentId: true,
+        amount: true,
+        concept: true,
+      },
+    }).catch(() => []),
+    prisma.pushSubscription.findMany({
+      select: {
+        id: true,
+        studentId: true,
+        endpoint: true,
+        p256dh: true,
+        auth: true,
+      },
+    }).catch(() => []),
+  ]);
 
   const defaultFee = cuotaConcept?.amount || 37000;
 
-  // 2. Obtener todos los pagos del mes en una sola consulta eficiente
-  const monthPayments = await prisma.paymentRecord.findMany({
-    where: { month },
-    select: {
-      studentId: true,
-      amount: true,
-      concept: true,
-    },
-  }).catch(() => []);
+  // Agrupar suscripciones por studentId
+  const subsByStudent = new Map<string, StoredPushSubscription[]>();
+  for (const sub of allSubscriptions) {
+    const list = subsByStudent.get(sub.studentId) || [];
+    list.push({
+      id: sub.id,
+      endpoint: sub.endpoint,
+      p256dh: sub.p256dh,
+      auth: sub.auth,
+    });
+    subsByStudent.set(sub.studentId, list);
+  }
 
   // Agrupar pagos de cuota por studentId
   const paymentsByStudent = new Map<string, number>();
@@ -155,10 +177,7 @@ export async function runPaymentRemindersCron(options?: {
   }
 
   let unpaidCount = 0;
-  let pushAttempts = 0;
-  let pushSent = 0;
-  let pushFailed = 0;
-  let pushPruned = 0;
+  const targetSubscriptions: StoredPushSubscription[] = [];
 
   for (const student of activeStudents) {
     // Si la alumna está liberada/becada, no adeuda cuota
@@ -174,25 +193,34 @@ export async function runPaymentRemindersCron(options?: {
 
     if (paidSoFar < expectedFee) {
       unpaidCount++;
-
-      // Despachar Push Notification en segundo plano si la alumna tiene dispositivos registrados
-      try {
-        const pushResult = await sendPushToStudent(student.id, {
-          title: messageToUse.title,
-          body: messageToUse.body,
-          url: '/',
-          tag: `vulpiare-fee-${month}-${day}`,
-        });
-
-        if (pushResult.total > 0) {
-          pushAttempts += pushResult.total;
-          pushSent += pushResult.sent;
-          pushFailed += pushResult.failed;
-          pushPruned += pushResult.pruned;
-        }
-      } catch (err) {
-        console.error(`Error al despachar push a alumna ${student.id}:`, err);
+      const studentSubs = subsByStudent.get(student.id);
+      if (studentSubs && studentSubs.length > 0) {
+        targetSubscriptions.push(...studentSubs);
       }
+    }
+  }
+
+  const pushStatus = getWebPushStatus();
+  let pushAttempts = 0;
+  let pushSent = 0;
+  let pushFailed = 0;
+  let pushPruned = 0;
+
+  if (targetSubscriptions.length > 0) {
+    try {
+      const pushResult = await sendPushToSubscriptions(targetSubscriptions, {
+        title: messageToUse.title,
+        body: messageToUse.body,
+        url: '/',
+        tag: `vulpiare-fee-${month}-${day}`,
+      });
+
+      pushAttempts = pushResult.total;
+      pushSent = pushResult.sent;
+      pushFailed = pushResult.failed;
+      pushPruned = pushResult.pruned;
+    } catch (err) {
+      console.error('Error al despachar lote de push de recordatorios:', err);
     }
   }
 
@@ -200,6 +228,8 @@ export async function runPaymentRemindersCron(options?: {
     executed: true,
     day,
     month,
+    vapidReady: pushStatus.vapidReady,
+    ...(pushStatus.error ? { vapidError: pushStatus.error } : {}),
     totalActiveStudents: activeStudents.length,
     unpaidStudentsCount: unpaidCount,
     pushAttempts,

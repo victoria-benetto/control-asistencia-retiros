@@ -1,0 +1,24 @@
+name: Payment Reminders Web Push Cron
+
+on:
+  schedule:
+    # 13:00 UTC = 10:00 AM hora argentina (UTC-3), únicamente días 9, 10, 15, 20 y 25
+    - cron: '0 13 9,10,15,20,25 * *'
+  workflow_dispatch:
+
+jobs:
+  dispatch-payment-reminders:
+    name: Disparar recordatorios Web Push de cuota
+    runs-on: ubuntu-latest
+    steps:
+      - name: Invocar endpoint de recordatorios en producción
+        run: |
+          RESPONSE=$(curl -sS -w "\n%{http_code}" "https://vulpiareasistencias.vercel.app/api/notifications/cron/send-payment-reminders")
+          HTTP_CODE=$(echo "$RESPONSE" | tail -n1)
+          BODY=$(echo "$RESPONSE" | sed '$d')
+          echo "HTTP Status: $HTTP_CODE"
+          echo "Response: $BODY"
+          if [ "$HTTP_CODE" -ne 200 ]; then
+            echo "Error: el endpoint respondió con HTTP $HTTP_CODE"
+            exit 1
+          fi
