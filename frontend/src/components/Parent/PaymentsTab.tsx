@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Wallet,
   Clock,
@@ -9,6 +9,8 @@ import {
   Info,
   CreditCard,
   Sparkles,
+  Copy,
+  Check,
 } from 'lucide-react';
 import { Student, PaymentRecord } from '../../types';
 import { PreviousUnpaidMonth } from '../../utils/plans';
@@ -77,6 +79,18 @@ export const PaymentsTab: React.FC<PaymentsTabProps> = ({
   onRequestNotification,
 }) => {
   const StatusIcon = currentStatusInfo.icon;
+  const TRANSFER_ALIAS = 'victoria.benetto.mp';
+  const [aliasCopied, setAliasCopied] = useState(false);
+
+  const handleCopyAlias = async () => {
+    try {
+      await navigator.clipboard?.writeText(TRANSFER_ALIAS);
+      setAliasCopied(true);
+      setTimeout(() => setAliasCopied(false), 2000);
+    } catch {
+      // Ignorar si el navegador bloquea el portapapeles
+    }
+  };
 
   const currentMonthFormatted = useMemo(() => {
     const now = new Date();
@@ -273,6 +287,35 @@ export const PaymentsTab: React.FC<PaymentsTabProps> = ({
                 </p>
               </div>
             )}
+          </div>
+
+          {/* Alias para transferencias */}
+          <div className="p-3.5 rounded-2xl bg-purple-50/70 border border-purple-100 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <span className="text-[10px] font-black uppercase tracking-wider text-purple-700 block">
+                Alias para transferencias
+              </span>
+              <p className="text-sm font-black text-slate-900 font-mono truncate mt-0.5">
+                {TRANSFER_ALIAS}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleCopyAlias}
+              className="px-3 py-1.5 rounded-xl bg-white hover:bg-purple-100/70 text-purple-700 border border-purple-200 text-xs font-black shadow-2xs transition-all active:scale-95 flex items-center gap-1.5 shrink-0 cursor-pointer"
+            >
+              {aliasCopied ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-600" />
+                  <span className="text-emerald-700">Copiado</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>Copiar</span>
+                </>
+              )}
+            </button>
           </div>
 
           {/* Banner si generó un excedente hacia el próximo mes */}

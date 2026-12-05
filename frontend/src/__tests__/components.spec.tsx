@@ -6,6 +6,7 @@ import { LoginView } from '../components/LoginView';
 import { Navbar } from '../components/Navbar';
 import { ParentPortal } from '../components/Parent/ParentPortal';
 import { HomeTab } from '../components/Parent/HomeTab';
+import { PaymentsTab } from '../components/Parent/PaymentsTab';
 import { AttendanceTab } from '../components/Parent/AttendanceTab';
 import { MakeupClassModal } from '../components/Parent/MakeupClassModal';
 import { PickupsView } from '../components/Admin/PickupsView';
@@ -703,6 +704,49 @@ describe('Frontend Component Unit & Integration Tests', () => {
       expect(screen.getByText(/Lunes, miércoles y viernes de 17:30 a 19/i)).toBeInTheDocument();
       expect(screen.getByText(/Martes y Jueves de 16 a 18/i)).toBeInTheDocument();
       expect(screen.queryByText(/16:45 a 18/i)).not.toBeInTheDocument();
+    });
+  });
+
+  describe('PaymentsTab Component', () => {
+    it('displays transfer alias victoria.benetto.mp below Monto Abonado', () => {
+      const mockStudent: Student = {
+        id: 'student-pay-1',
+        dni: '48078778',
+        firstName: 'Ticiana',
+        lastName: 'Lopez',
+        shift: 'Lunes, miércoles y viernes de 17:30 a 19',
+        status: 'ACTIVE',
+        authorizedPeople: [],
+      };
+
+      render(
+        <PaymentsTab
+          student={mockStudent}
+          payments={[]}
+          monthSummaries={[]}
+          currentStatusInfo={{
+            status: 'PENDING',
+            label: 'Pendiente',
+            badgeClass: 'bg-amber-50 text-amber-700 border-amber-200',
+            icon: () => null,
+          }}
+          currentExpectedFee={37000}
+          currentMonthPaid={0}
+          currentRemainingDebt={37000}
+          currentMonthSurplusChild={null}
+          currentMonthConcept="Cuota Mensual"
+          currentMonthReceipt={null}
+          latestCurrentPayment={null}
+          nextMonthFormatted="Enero de 2027"
+          onViewReceipt={vi.fn()}
+          formatMonthNice={(m) => m}
+          formatDateNice={(d) => d}
+        />
+      );
+
+      expect(screen.getByText(/Monto Abonado/i)).toBeInTheDocument();
+      expect(screen.getByText(/Alias para transferencias/i)).toBeInTheDocument();
+      expect(screen.getByText('victoria.benetto.mp')).toBeInTheDocument();
     });
   });
 });
