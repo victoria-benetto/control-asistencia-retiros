@@ -248,10 +248,10 @@ export const PaymentsTab: React.FC<PaymentsTabProps> = ({
           {/* Línea divisoria */}
           <div className="border-b border-purple-100/80 pt-0.5" />
 
-          {/* Lo que ya sigue normal a ancho completo */}
+          {/* Título y arancel de la cuota */}
           <div className="space-y-0.5 pt-0.5">
             <h3 className="text-xl sm:text-2xl font-black text-slate-900 leading-tight">
-              {currentMonthConcept}
+              Cuota Mensual
             </h3>
             <p className="text-xs text-slate-500 font-medium">
               Cuota Mensual Regular: <strong>${currentExpectedFee.toLocaleString('es-AR')}</strong>

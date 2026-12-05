@@ -730,11 +730,11 @@ describe('Frontend Component Unit & Integration Tests', () => {
             badgeClass: 'bg-amber-50 text-amber-700 border-amber-200',
             icon: () => null,
           }}
-          currentExpectedFee={37000}
+          currentExpectedFee={40000}
           currentMonthPaid={0}
-          currentRemainingDebt={37000}
+          currentRemainingDebt={40000}
           currentMonthSurplusChild={null}
-          currentMonthConcept="Cuota Mensual"
+          currentMonthConcept="Cuota Mensual Regular"
           currentMonthReceipt={null}
           latestCurrentPayment={null}
           nextMonthFormatted="Enero de 2027"
@@ -744,6 +744,8 @@ describe('Frontend Component Unit & Integration Tests', () => {
         />
       );
 
+      expect(screen.getByRole('heading', { level: 3 })).toHaveTextContent(/^Cuota Mensual$/);
+      expect(screen.getByText(/Cuota Mensual Regular:/i)).toBeInTheDocument();
       expect(screen.getByText(/Monto Abonado/i)).toBeInTheDocument();
       expect(screen.getByText(/Alias para transferencias/i)).toBeInTheDocument();
       expect(screen.getByText('victoria.benetto.mp')).toBeInTheDocument();

@@ -327,7 +327,7 @@ export const ParentPortal: React.FC<ParentPortalProps> = ({ student, onLogout })
     };
   }, [currentMonthPaid, currentExpectedFee, currentDayOfMonth]);
 
-  const currentMonthConcept = currentMonthCuotaPayments[0]?.concept || 'Cuota Mensual Regular';
+  const currentMonthConcept = currentMonthCuotaPayments[0]?.concept || 'Cuota Mensual';
   const currentMonthReceipt = currentMonthCuotaPayments.find((p) => p.receiptUrl)?.receiptUrl || null;
   const latestCurrentPayment = currentMonthCuotaPayments[0] || null;
 
