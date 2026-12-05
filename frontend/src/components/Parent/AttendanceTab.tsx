@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Calendar,
   CheckCircle2,
@@ -23,6 +23,15 @@ interface AttendanceTabProps {
   hasPendingMakeup?: boolean;
 }
 
+const SHORT_MONTHS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+
+function formatMonthYearShort(ym: string): string {
+  const [year, month] = ym.split('-');
+  const idx = Number(month) - 1;
+  if (!year || Number.isNaN(idx) || idx < 0 || idx > 11) return ym;
+  return `${SHORT_MONTHS[idx]} - ${year}`;
+}
+
 export const AttendanceTab: React.FC<AttendanceTabProps> = ({
   student,
   sortedAttendances,
@@ -32,6 +41,26 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
   toRecoverClasses = 0,
   hasPendingMakeup = false,
 }) => {
+  const [selectedMonth, setSelectedMonth] = useState<string>('ALL');
+
+  const availableMonths = useMemo(() => {
+    const months = new Set<string>();
+    for (const a of sortedAttendances) {
+      if (a.date && a.date.length >= 7) {
+        months.add(a.date.slice(0, 7));
+      }
+    }
+    return Array.from(months).sort((a, b) => b.localeCompare(a));
+  }, [sortedAttendances]);
+
+  const effectiveMonth =
+    selectedMonth === 'ALL' || availableMonths.includes(selectedMonth) ? selectedMonth : 'ALL';
+
+  const filteredAttendances = useMemo(() => {
+    if (effectiveMonth === 'ALL') return sortedAttendances;
+    return sortedAttendances.filter((a) => a.date?.startsWith(effectiveMonth));
+  }, [sortedAttendances, effectiveMonth]);
+
   const allMakeupRecords = useMemo(() => {
     return sortedAttendances.filter((a) => a.isMakeup);
   }, [sortedAttendances]);
@@ -46,7 +75,7 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
         <div className="flex items-center gap-1.5">
           <Calendar className="w-4 h-4 text-purple-700" />
           <h2 className="text-xs font-black uppercase tracking-wider text-slate-500">
-            Historial de Asistencias ({sortedAttendances.length})
+            Historial de Asistencias ({filteredAttendances.length})
           </h2>
         </div>
 
@@ -77,6 +106,33 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
           </button>
         ))}
       </div>
+
+      {/* Filtro por Mes y Año */}
+      {availableMonths.length > 0 && (
+        <div className="flex items-center justify-between gap-2 bg-white px-3.5 py-2.5 rounded-2xl border border-purple-100 shadow-2xs">
+          <label
+            htmlFor="attendance-month-filter"
+            className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 flex items-center gap-1.5 shrink-0"
+          >
+            <Calendar className="w-3.5 h-3.5 text-purple-600" />
+            <span>Período</span>
+          </label>
+          <select
+            id="attendance-month-filter"
+            aria-label="Filtrar asistencias por mes y año"
+            value={effectiveMonth}
+            onChange={(e) => setSelectedMonth(e.target.value)}
+            className="min-w-0 max-w-full px-3 py-1.5 rounded-xl bg-purple-50/70 border border-purple-200/80 text-xs font-black text-purple-900 focus:outline-none focus:ring-2 focus:ring-purple-500 cursor-pointer"
+          >
+            <option value="ALL">Todos los meses ({sortedAttendances.length})</option>
+            {availableMonths.map((ym) => (
+              <option key={ym} value={ym}>
+                {formatMonthYearShort(ym)}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
 
       {/* Sección destacada: TODAS las clases de recuperación agendadas */}
       {!makeupDisabled && allMakeupRecords.length > 0 && (
@@ -154,7 +210,7 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
       )}
 
       {/* Listado general del historial */}
-      {sortedAttendances.length === 0 ? (
+      {filteredAttendances.length === 0 ? (
         <div className="bg-white rounded-3xl p-8 text-center border border-purple-50 shadow-xs">
           <p className="text-xs font-bold text-slate-500">
             Aún no hay registros de asistencia para esta alumna.
@@ -162,7 +218,7 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
         </div>
       ) : (
         <div className="space-y-3">
-          {sortedAttendances.map((record) => {
+          {filteredAttendances.map((record) => {
             const isPresent = record.status === 'PRESENT';
             const isPending = record.status === 'PENDING';
             const pickup = record.pickups && record.pickups.length > 0 ? record.pickups[0] : null;

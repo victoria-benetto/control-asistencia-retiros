@@ -790,5 +790,50 @@ describe('Frontend Component Unit & Integration Tests', () => {
       expect(searchInput).toHaveValue('');
       expect(screen.queryByRole('button', { name: /limpiar búsqueda/i })).not.toBeInTheDocument();
     });
+
+    it('AttendanceTab filters history by month/year dropdown formatted like Dic - 2026 and Ene - 2027', () => {
+      const mockStudent: Student = {
+        id: 'student-hist-1',
+        dni: '52041890',
+        firstName: 'Emma',
+        lastName: 'López',
+        shift: 'Lunes, miércoles y viernes de 16:45 a 18',
+        status: 'ACTIVE',
+        authorizedPeople: [],
+      };
+      const records: AttendanceRecord[] = [
+        { id: 'r1', studentId: 'student-hist-1', date: '2027-01-06', status: 'PRESENT', isMakeup: false },
+        { id: 'r2', studentId: 'student-hist-1', date: '2026-12-04', status: 'PRESENT', isMakeup: false },
+        { id: 'r3', studentId: 'student-hist-1', date: '2026-11-30', status: 'ABSENT', isMakeup: false },
+      ];
+
+      render(
+        <AttendanceTab
+          student={mockStudent}
+          sortedAttendances={records}
+          formatDateNice={(d) => d}
+          onOpenMakeupModal={vi.fn()}
+        />
+      );
+
+      const select = screen.getByLabelText(/filtrar asistencias por mes y año/i);
+      expect(screen.getByRole('option', { name: 'Ene - 2027' })).toBeInTheDocument();
+      expect(screen.getByRole('option', { name: 'Dic - 2026' })).toBeInTheDocument();
+      expect(screen.getByRole('option', { name: 'Nov - 2026' })).toBeInTheDocument();
+
+      // Inicialmente muestra las 3 asistencias
+      expect(screen.getByText(/Historial de Asistencias \(3\)/i)).toBeInTheDocument();
+
+      // Filtrar por Dic - 2026
+      fireEvent.change(select, { target: { value: '2026-12' } });
+      expect(screen.getByText(/Historial de Asistencias \(1\)/i)).toBeInTheDocument();
+      expect(screen.getByText('2026-12-04')).toBeInTheDocument();
+      expect(screen.queryByText('2027-01-06')).not.toBeInTheDocument();
+      expect(screen.queryByText('2026-11-30')).not.toBeInTheDocument();
+
+      // Volver a todos los meses
+      fireEvent.change(select, { target: { value: 'ALL' } });
+      expect(screen.getByText(/Historial de Asistencias \(3\)/i)).toBeInTheDocument();
+    });
   });
 });
