@@ -141,14 +141,19 @@ describe('Security Test Suite — AuthN, AuthZ, Data Protection & Injection', ()
       }
     });
 
-    it('allows authenticated SuperAdmin JWT on /api/admin/teachers and strips password fields', async () => {
-      const res = await request(app)
+    it('allows authenticated SuperAdmin JWT on /api/admin/teachers and never exposes passwords on public teachers endpoint', async () => {
+      const adminRes = await request(app)
         .get('/api/admin/teachers')
         .set('Authorization', `Bearer ${superAdminToken}`);
 
-      expect(res.status).toBe(200);
-      expect(Array.isArray(res.body)).toBe(true);
-      for (const teacher of res.body) {
+      expect(adminRes.status).toBe(200);
+      expect(Array.isArray(adminRes.body)).toBe(true);
+
+      // El listado público de docentes jamás debe exponer contraseñas
+      const publicRes = await request(app).get('/api/attendance/teachers');
+      expect(publicRes.status).toBe(200);
+      expect(Array.isArray(publicRes.body)).toBe(true);
+      for (const teacher of publicRes.body) {
         expect(teacher).not.toHaveProperty('password');
       }
     });

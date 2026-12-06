@@ -69,6 +69,12 @@ export function studentAttendsShift(student: { shift: string; schedule?: any }, 
     return student.shift === targetShift;
   }
   const dayKey = getWeekdayKey(dateStr);
+  // Si el día elegido no es un día habitual de ese turno (ej. clase especial un Sábado o Domingo),
+  // listar automáticamente a todas las alumnas que pertenecen al turno seleccionado.
+  const isShiftRegularOnDay = Boolean(DAY_SHIFTS[dayKey]?.includes(targetShift));
+  if (!isShiftRegularOnDay) {
+    return schedule.some((e) => e.shift === targetShift) || student.shift === targetShift;
+  }
   return schedule.some((e) => e.day === dayKey && e.shift === targetShift);
 }
 
@@ -90,6 +96,21 @@ export function isStudentMakeupDisabled(student: { shift?: string | null; schedu
     return schedule.every((e) => isMakeupDisabledShift(e.shift));
   }
   return isMakeupDisabledShift(student.shift);
+}
+
+export const MAKEUP_WINDOW_DAYS = 40;
+
+/**
+ * Devuelve la fecha límite (YYYY-MM-DD) de 40 días corridos hacia atrás desde todayDateStr (YYYY-MM-DD).
+ */
+export function getMakeupWindowStartDate(todayDateStr: string): string {
+  const [y, m, d] = todayDateStr.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  dt.setDate(dt.getDate() - MAKEUP_WINDOW_DAYS);
+  const year = dt.getFullYear();
+  const month = String(dt.getMonth() + 1).padStart(2, '0');
+  const day = String(dt.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
 }
 
 export function isNonCuotaConcept(concept?: string | null): boolean {

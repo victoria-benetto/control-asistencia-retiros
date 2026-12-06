@@ -48,12 +48,14 @@ export function studentAttendsShift(
   targetShift: string,
   dateStr: string
 ): boolean {
+  const dayKey = getWeekdayKey(dateStr);
+  const isShiftRegularOnDay = Boolean(DAY_SHIFTS[dayKey]?.some((s) => s.shift === targetShift));
   const schedule = Array.isArray(student.schedule) ? (student.schedule as ScheduleEntry[]) : null;
   if (!schedule || schedule.length === 0) {
     // Si no tiene cronograma detallado por día, se compara por turno
-    // Pero si el turno es de lunes, miércoles y viernes, los días son 1, 3, 5
-    // Si es martes y jueves, los días son 2, 4
     if (student.shift !== targetShift) return false;
+    // En días especiales/no habituales para ese turno (ej. sábado o domingo), aceptar todas las alumnas del turno
+    if (!isShiftRegularOnDay) return true;
     const day = new Date(`${dateStr}T12:00:00`).getDay();
     const s = (student.shift || '').toLowerCase();
     if (s.includes('martes') || s.includes('jueves')) {
@@ -64,7 +66,9 @@ export function studentAttendsShift(
     }
     return true;
   }
-  const dayKey = getWeekdayKey(dateStr);
+  if (!isShiftRegularOnDay) {
+    return schedule.some((e) => e.shift === targetShift) || student.shift === targetShift;
+  }
   return schedule.some((e) => e.day === dayKey && e.shift === targetShift);
 }
 
@@ -86,6 +90,20 @@ export function isStudentMakeupDisabled(student: { shift?: string | null; schedu
     return schedule.every((e) => isMakeupDisabledShift(e.shift));
   }
   return isMakeupDisabledShift(student.shift);
+}
+
+export const MAKEUP_WINDOW_DAYS = 40;
+
+/**
+ * Devuelve la fecha límite (YYYY-MM-DD) de 40 días corridos hacia atrás desde la fecha de referencia (por defecto hoy).
+ */
+export function getMakeupWindowStartDate(referenceDate: Date = new Date()): string {
+  const d = new Date(referenceDate.getFullYear(), referenceDate.getMonth(), referenceDate.getDate());
+  d.setDate(d.getDate() - MAKEUP_WINDOW_DAYS);
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
 }
 
 export const formatMoney = (n: number) => `$${n.toLocaleString('es-AR')}`;

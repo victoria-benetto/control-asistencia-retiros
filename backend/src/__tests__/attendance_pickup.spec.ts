@@ -363,10 +363,79 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
         .post('/api/attendance/makeup-request')
         .send({
           studentId,
-          date: '2026-10-16',
+          date: '2026-12-17',
           shift: makeupShift,
         });
       expect(retryMakeupRes.status).toBe(201);
+    } finally {
+      if (studentId) {
+        await request(app).delete(`/api/admin/students/${studentId}`).set('Authorization', superAdminAuth);
+      }
+    }
+  }, 20000);
+
+  it('POST /api/attendance/makeup-request enforces the 40-day rolling absence window', async () => {
+    const testShift = 'Lunes y miércoles de 8 a 10';
+    const makeupShift = 'Martes y Jueves de 16 a 18';
+    const testDni = `94${Date.now().toString().slice(-6)}`;
+
+    const formatDaysAgo = (days: number) => {
+      const d = new Date();
+      d.setDate(d.getDate() - days);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    };
+
+    const sRes = await request(app)
+      .post('/api/admin/students')
+      .set('Authorization', superAdminAuth)
+      .send({
+        firstName: 'Mía',
+        lastName: 'Ventana40Dias',
+        dni: testDni,
+        shift: testShift,
+        status: 'ACTIVE',
+      });
+    const studentId = sRes.body.id;
+
+    try {
+      // 1. Ausencia vieja de hace 45 días -> NO debe habilitar recuperatorio
+      await request(app)
+        .post('/api/attendance')
+        .send({
+          studentId,
+          status: 'ABSENT',
+          date: formatDaysAgo(45),
+          shift: testShift,
+        });
+
+      const oldRes = await request(app)
+        .post('/api/attendance/makeup-request')
+        .send({
+          studentId,
+          date: '2026-12-10',
+          shift: makeupShift,
+        });
+      expect(oldRes.status).toBe(400);
+      expect(oldRes.body.error).toContain('40 días');
+
+      // 2. Ausencia reciente de hace 20 días -> SÍ habilita recuperatorio
+      await request(app)
+        .post('/api/attendance')
+        .send({
+          studentId,
+          status: 'ABSENT',
+          date: formatDaysAgo(20),
+          shift: testShift,
+        });
+
+      const okRes = await request(app)
+        .post('/api/attendance/makeup-request')
+        .send({
+          studentId,
+          date: '2026-12-10',
+          shift: makeupShift,
+        });
+      expect(okRes.status).toBe(201);
     } finally {
       if (studentId) {
         await request(app).delete(`/api/admin/students/${studentId}`).set('Authorization', superAdminAuth);
@@ -432,6 +501,67 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
       }
       if (idOther) {
         await request(app).delete(`/api/admin/students/${idOther}`).set('Authorization', superAdminAuth);
+      }
+    }
+  }, 20000);
+
+  it('GET /api/attendance/today on Saturday lists all active students belonging to the selected shift despite weekday schedule', async () => {
+    const targetShift = 'Lunes, miércoles y viernes de 17:30 a 19';
+    const otherShift = 'Martes y Jueves de 16 a 18';
+    const saturdayDate = '2026-12-05'; // Sábado
+    const dniIn = `95${Date.now().toString().slice(-6)}`;
+    const dniOut = `96${Date.now().toString().slice(-6)}`;
+
+    const resIn = await request(app)
+      .post('/api/admin/students')
+      .set('Authorization', superAdminAuth)
+      .send({
+        firstName: 'Sabrina',
+        lastName: 'SabadoTurnoIn',
+        dni: dniIn,
+        shift: targetShift,
+        plan: 'DOS_VECES',
+        schedule: [
+          { day: 'LUNES', shift: targetShift },
+          { day: 'MIERCOLES', shift: targetShift },
+        ],
+        status: 'ACTIVE',
+      });
+
+    const resOut = await request(app)
+      .post('/api/admin/students')
+      .set('Authorization', superAdminAuth)
+      .send({
+        firstName: 'Marta',
+        lastName: 'SabadoTurnoOut',
+        dni: dniOut,
+        shift: otherShift,
+        plan: 'DOS_VECES',
+        schedule: [
+          { day: 'MARTES', shift: otherShift },
+          { day: 'JUEVES', shift: otherShift },
+        ],
+        status: 'ACTIVE',
+      });
+
+    const idIn = resIn.body.id;
+    const idOut = resOut.body.id;
+
+    try {
+      const todayRes = await request(app)
+        .get('/api/attendance/today')
+        .query({ shift: targetShift, date: saturdayDate });
+
+      expect(todayRes.status).toBe(200);
+      const ids = (todayRes.body.students || []).map((s: any) => s.student.id);
+      expect(ids).toContain(idIn);
+      expect(ids).not.toContain(idOut);
+    } finally {
+      if (idIn) {
+        await request(app).delete(`/api/admin/students/${idIn}`).set('Authorization', superAdminAuth);
+      }
+      if (idOut) {
+        await request(app).delete(`/api/admin/students/${idOut}`).set('Authorization', superAdminAuth);
       }
     }
   }, 20000);

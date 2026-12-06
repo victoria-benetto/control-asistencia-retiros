@@ -75,7 +75,7 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
         <div className="flex items-center gap-1.5">
           <Calendar className="w-4 h-4 text-purple-700" />
           <h2 className="text-xs font-black uppercase tracking-wider text-slate-500">
-            Historial de Asistencias ({filteredAttendances.length})
+            Historial de Asistencias
           </h2>
         </div>
 
@@ -124,7 +124,7 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
             onChange={(e) => setSelectedMonth(e.target.value)}
             className="min-w-0 max-w-full px-3 py-1.5 rounded-xl bg-purple-50/70 border border-purple-200/80 text-xs font-black text-purple-900 focus:outline-none focus:ring-2 focus:ring-purple-500 cursor-pointer"
           >
-            <option value="ALL">Todos los meses ({sortedAttendances.length})</option>
+            <option value="ALL">Todos los meses</option>
             {availableMonths.map((ym) => (
               <option key={ym} value={ym}>
                 {formatMonthYearShort(ym)}

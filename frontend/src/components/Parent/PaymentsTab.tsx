@@ -368,7 +368,7 @@ export const PaymentsTab: React.FC<PaymentsTabProps> = ({
           <div className="flex items-center gap-1.5">
             <CreditCard className="w-4 h-4 text-purple-700" />
             <h2 className="text-xs font-black uppercase tracking-wider text-slate-500">
-              Historial de Cuotas ({monthSummaries.length})
+              Historial de Cuotas
             </h2>
           </div>
         </div>

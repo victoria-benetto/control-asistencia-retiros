@@ -12,6 +12,7 @@ import { AttendanceTab } from '../components/Parent/AttendanceTab';
 import { MakeupClassModal } from '../components/Parent/MakeupClassModal';
 import { PickupsView } from '../components/Admin/PickupsView';
 import { Student, AdminUser, AttendanceRecord } from '../types';
+import { studentAttendsShift } from '../utils/plans';
 
 describe('Frontend Component Unit & Integration Tests', () => {
   beforeEach(() => {
@@ -817,23 +818,64 @@ describe('Frontend Component Unit & Integration Tests', () => {
       );
 
       const select = screen.getByLabelText(/filtrar asistencias por mes y año/i);
+      expect(screen.getByRole('option', { name: 'Todos los meses' })).toBeInTheDocument();
       expect(screen.getByRole('option', { name: 'Ene - 2027' })).toBeInTheDocument();
       expect(screen.getByRole('option', { name: 'Dic - 2026' })).toBeInTheDocument();
       expect(screen.getByRole('option', { name: 'Nov - 2026' })).toBeInTheDocument();
 
-      // Inicialmente muestra las 3 asistencias
-      expect(screen.getByText(/Historial de Asistencias \(3\)/i)).toBeInTheDocument();
+      // Título limpio sin paréntesis con contador
+      expect(screen.getByRole('heading', { name: /^Historial de Asistencias$/i })).toBeInTheDocument();
+      expect(screen.getByText('2027-01-06')).toBeInTheDocument();
+      expect(screen.getByText('2026-12-04')).toBeInTheDocument();
+      expect(screen.getByText('2026-11-30')).toBeInTheDocument();
 
       // Filtrar por Dic - 2026
       fireEvent.change(select, { target: { value: '2026-12' } });
-      expect(screen.getByText(/Historial de Asistencias \(1\)/i)).toBeInTheDocument();
       expect(screen.getByText('2026-12-04')).toBeInTheDocument();
       expect(screen.queryByText('2027-01-06')).not.toBeInTheDocument();
       expect(screen.queryByText('2026-11-30')).not.toBeInTheDocument();
 
       // Volver a todos los meses
       fireEvent.change(select, { target: { value: 'ALL' } });
-      expect(screen.getByText(/Historial de Asistencias \(3\)/i)).toBeInTheDocument();
+      expect(screen.getByText('2027-01-06')).toBeInTheDocument();
+      expect(screen.getByText('2026-11-30')).toBeInTheDocument();
+    });
+
+    it('HomeTab allows recovering absences from the last 40 days and ignores older ones', () => {
+      const daysAgoStr = (days: number) => {
+        const d = new Date();
+        d.setDate(d.getDate() - days);
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      };
+
+      const studentRolling: Student & { attendances: AttendanceRecord[] } = {
+        id: 'student-40d',
+        dni: '48123456',
+        firstName: 'Lucía',
+        lastName: 'Ventana40',
+        shift: 'Lunes, miércoles y viernes de 17:30 a 19',
+        status: 'ACTIVE',
+        authorizedPeople: [],
+        attendances: [
+          { id: 'abs-recent', studentId: 'student-40d', date: daysAgoStr(25), status: 'ABSENT', isMakeup: false },
+          { id: 'abs-old', studentId: 'student-40d', date: daysAgoStr(45), status: 'ABSENT', isMakeup: false },
+        ],
+      };
+
+      render(
+        <HomeTab
+          student={studentRolling}
+          mostRecentRecord={null}
+          isTodayClass={false}
+          formatDateNice={(d) => d}
+          onSelectTab={vi.fn()}
+          onOpenMakeupModal={vi.fn()}
+        />
+      );
+
+      // Solo la ausencia de hace 25 días cuenta (la de hace 45 días venció)
+      expect(screen.getByRole('button', { name: /recuperar una clase \(1 disponible\)/i })).toBeInTheDocument();
+      expect(screen.getByText(/últimos 40 días corridos/i)).toBeInTheDocument();
     });
 
     it('ParentPortal scrolls back to top when switching or re-tapping bottom navigation tabs', () => {
@@ -868,6 +910,42 @@ describe('Frontend Component Unit & Integration Tests', () => {
 
       fireEvent.click(screen.getByRole('button', { name: /pestaña asistencias/i }));
       expect(scrollToSpy).toHaveBeenCalledWith({ top: 0, behavior: 'auto' });
+    });
+
+    it('studentAttendsShift matches students by selected shift on Saturdays/non-habitual days', () => {
+      const targetShift = 'Lunes, miércoles y viernes de 16:45 a 18';
+      const otherShift = 'Martes y Jueves de 16 a 18';
+      const saturday = '2026-12-05';
+
+      // Con cronograma habitual de lunes y miércoles -> coincide el sábado para su turno
+      expect(
+        studentAttendsShift(
+          {
+            shift: targetShift,
+            schedule: [
+              { day: 'LUNES', shift: targetShift },
+              { day: 'MIERCOLES', shift: targetShift },
+            ],
+          },
+          targetShift,
+          saturday
+        )
+      ).toBe(true);
+
+      // Sin cronograma (legado) -> coincide el sábado para su turno
+      expect(studentAttendsShift({ shift: targetShift }, targetShift, saturday)).toBe(true);
+
+      // Alumna de otro turno -> NO coincide
+      expect(
+        studentAttendsShift(
+          {
+            shift: otherShift,
+            schedule: [{ day: 'MARTES', shift: otherShift }],
+          },
+          targetShift,
+          saturday
+        )
+      ).toBe(false);
     });
   });
 });

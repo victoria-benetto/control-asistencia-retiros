@@ -2,7 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { X, Calendar, Clock, CheckCircle2, AlertCircle, RotateCw } from 'lucide-react';
 import { Student, AttendanceRecord, OFFICIAL_SHIFTS } from '../../types';
 import { requestMakeupClass } from '../../services/api';
-import { studentAttendsShift, isMakeupDisabledShift, isStudentMakeupDisabled } from '../../utils/plans';
+import { studentAttendsShift, isMakeupDisabledShift, isStudentMakeupDisabled, getMakeupWindowStartDate } from '../../utils/plans';
 
 interface MakeupClassModalProps {
   isOpen: boolean;
@@ -33,23 +33,20 @@ export const MakeupClassModal: React.FC<MakeupClassModalProps> = ({
   const pendingMakeup = (student.attendances || []).find((a) => a.isMakeup && a.status === 'PENDING');
   const hasPendingMakeup = Boolean(pendingMakeup);
 
-  // 🔒 REGLA: Las ausencias rigen a partir de noviembre y se renuevan mes a mes (no acumulativas)
-  const currentMonthStr = useMemo(() => {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-  }, []);
+  // 🔒 REGLA: Las ausencias se pueden recuperar dentro de los últimos 40 días corridos
+  const makeupWindowStart = useMemo(() => getMakeupWindowStartDate(), []);
 
   const eligibleAbsences = useMemo(() => {
     return (student.attendances || []).filter(
-      (a) => a.status === 'ABSENT' && !a.isMakeup && a.date.startsWith(currentMonthStr) && a.date >= '2026-11-01'
+      (a) => a.status === 'ABSENT' && !a.isMakeup && a.date >= makeupWindowStart
     );
-  }, [student.attendances, currentMonthStr]);
+  }, [student.attendances, makeupWindowStart]);
 
   const completedMakeups = useMemo(() => {
     return (student.attendances || []).filter(
-      (a) => a.isMakeup && a.status === 'PRESENT' && a.date.startsWith(currentMonthStr) && a.date >= '2026-11-01'
+      (a) => a.isMakeup && a.status === 'PRESENT' && a.date >= makeupWindowStart
     );
-  }, [student.attendances, currentMonthStr]);
+  }, [student.attendances, makeupWindowStart]);
 
   const remainingToRecover = Math.max(0, eligibleAbsences.length - completedMakeups.length - (hasPendingMakeup ? 1 : 0));
 
@@ -213,10 +210,10 @@ export const MakeupClassModal: React.FC<MakeupClassModalProps> = ({
         {remainingToRecover === 0 && !hasPendingMakeup && (
           <div className="mt-3 p-3.5 rounded-2xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-bold space-y-1">
             <p className="font-extrabold flex items-center gap-1.5 text-amber-950">
-              ⚠️ Sin ausencias pendientes en el mes
+              ⚠️ Sin ausencias recuperables
             </p>
             <p className="text-[11px] text-amber-800 font-medium">
-              A partir de noviembre, las ausencias se renuevan mensualmente y no son acumulativas.
+              Solo se pueden recuperar clases ausentes registradas en los últimos 40 días.
             </p>
           </div>
         )}

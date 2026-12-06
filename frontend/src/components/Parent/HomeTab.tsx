@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { Student, AttendanceRecord } from '../../types';
 import { PaymentReminderInfo } from '../../utils/paymentNotifications';
-import { isStudentMakeupDisabled } from '../../utils/plans';
+import { isStudentMakeupDisabled, getMakeupWindowStartDate } from '../../utils/plans';
 import { ParentTab } from './BottomNav';
 
 interface HomeTabProps {
@@ -58,14 +58,15 @@ export const HomeTab: React.FC<HomeTabProps> = ({
 
   const now = new Date();
   const currentMonthStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const makeupWindowStart = getMakeupWindowStartDate(now);
 
-  // Métricas del mes en curso (Regla: ausencias a partir de noviembre no acumulativas)
+  // Métricas del mes y ventana móvil de 40 días para recuperatorios
   const monthlyMetrics = useMemo(() => {
-    const eligibleAbsencesThisMonth = (student.attendances || []).filter(
-      (a) => a.status === 'ABSENT' && !a.isMakeup && a.date.startsWith(currentMonthStr) && a.date >= '2026-11-01'
+    const eligibleAbsences = (student.attendances || []).filter(
+      (a) => a.status === 'ABSENT' && !a.isMakeup && a.date >= makeupWindowStart
     );
-    const completedMakeupsThisMonth = (student.attendances || []).filter(
-      (a) => a.isMakeup && a.status === 'PRESENT' && a.date.startsWith(currentMonthStr) && a.date >= '2026-11-01'
+    const completedMakeups = (student.attendances || []).filter(
+      (a) => a.isMakeup && a.status === 'PRESENT' && a.date >= makeupWindowStart
     );
     const pendingMakeup = (student.attendances || []).find((a) => a.isMakeup && a.status === 'PENDING');
 
@@ -76,8 +77,8 @@ export const HomeTab: React.FC<HomeTabProps> = ({
     const attendedCount = attendancesThisMonth.filter((a) => a.status === 'PRESENT').length;
     const absentCount = attendancesThisMonth.filter((a) => a.status === 'ABSENT' && !a.isMakeup).length;
 
-    // Solo se puede recuperar tantas clases como ausencias tenga en el mes menos las ya recuperadas o pendientes
-    const remainingToRecover = Math.max(0, eligibleAbsencesThisMonth.length - completedMakeupsThisMonth.length - (pendingMakeup ? 1 : 0));
+    // Solo se puede recuperar tantas clases como ausencias tenga en los últimos 40 días menos las ya recuperadas o pendientes
+    const remainingToRecover = Math.max(0, eligibleAbsences.length - completedMakeups.length - (pendingMakeup ? 1 : 0));
 
     // Calcular el total estimado de clases del mes según el plan y cronograma
     let daysPerWeek = 2;
@@ -99,7 +100,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({
       pendingMakeupRecord: pendingMakeup || null,
       absentCount,
     };
-  }, [student.attendances, student.shift, currentMonthStr]);
+  }, [student.attendances, student.shift, currentMonthStr, makeupWindowStart]);
 
   // Formatear cronograma detallado por día y turno
   const scheduleFormatted = useMemo(() => {
@@ -305,7 +306,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({
           <div className="p-3 rounded-2xl bg-amber-50/80 border border-amber-200/80 text-[11px] text-amber-900 flex items-start gap-2">
             <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
             <p className="leading-snug">
-              Las clases ausentes se pueden recuperar dentro del mismo mes en curso; de lo contrario, se vencen al finalizar el período y no son acumulables.
+              Las clases ausentes se pueden recuperar dentro de los últimos 40 días corridos; pasado ese plazo, se vencen y no son acumulables.
             </p>
           </div>
         )}

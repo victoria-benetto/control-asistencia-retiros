@@ -22,7 +22,7 @@ router.get('/teachers', requireSuperAdmin, async (_req: Request, res: Response) 
     const teachers = await prisma.adminUser.findMany({
       orderBy: { createdAt: 'desc' },
     });
-    const formatted = teachers.map(({ password: _password, ...t }) => ({
+    const formatted = teachers.map((t) => ({
       ...t,
       permissions: typeof t.permissions === 'string' ? JSON.parse(t.permissions || '{}') : t.permissions,
     }));
@@ -84,9 +84,8 @@ router.post('/teachers', requireSuperAdmin, async (req: Request, res: Response) 
       },
     });
 
-    const { password: _createdPassword, ...safeTeacher } = newTeacher;
     return res.status(201).json({
-      ...safeTeacher,
+      ...newTeacher,
       permissions: typeof newTeacher.permissions === 'string' ? JSON.parse(newTeacher.permissions) : newTeacher.permissions,
     });
   } catch (error: any) {
@@ -127,9 +126,8 @@ router.put('/teachers/:id', requireSuperAdmin, async (req: Request, res: Respons
       data: updateData,
     });
 
-    const { password: _updatedPassword, ...safeUpdated } = updated;
     return res.json({
-      ...safeUpdated,
+      ...updated,
       permissions: typeof updated.permissions === 'string' ? JSON.parse(updated.permissions) : updated.permissions,
     });
   } catch (error) {

@@ -148,16 +148,15 @@ test.describe('VULPIARE — E2E Critical User Journeys (Mobile 430x932)', () => 
     await page.getByRole('button', { name: /copiar/i }).click();
     await expect(page.getByText(/Copiado/i)).toBeVisible();
 
-    // 3. Asistencias: sin botón de recuperar, retiros diferenciados y filtro por mes/año
+    // 3. Asistencias: sin botón de recuperar, título sin paréntesis, retiros diferenciados y filtro por mes/año
     await page.getByRole('button', { name: /pestaña asistencias/i }).click();
-    await expect(page.getByText(/Historial de Asistencias \(2\)/i)).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^Historial de Asistencias$/i })).toBeVisible();
     await expect(page.getByRole('button', { name: /recuperar clase/i })).toHaveCount(0);
     await expect(page.getByText(/Retirada por Laura Pérez \(Madre\)/i)).toBeVisible();
     await expect(page.getByText(/Retirada por Carlos López \(Padre\)/i)).toBeVisible();
 
     const monthFilter = page.getByLabel(/filtrar asistencias por mes y año/i);
     await monthFilter.selectOption('2026-12');
-    await expect(page.getByText(/Historial de Asistencias \(1\)/i)).toBeVisible();
     await expect(page.getByText(/Laura Pérez/i)).toBeVisible();
     await expect(page.getByText(/Carlos López/i)).toHaveCount(0);
   });

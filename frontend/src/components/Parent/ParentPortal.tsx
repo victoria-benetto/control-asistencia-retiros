@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { CheckCircle2, Clock, AlertCircle, Bell, X } from 'lucide-react';
 import { Student, AttendanceRecord, PaymentRecord, PaymentConcept } from '../../types';
-import { isNonCuotaConcept, isClaseSueltaConcept, calculatePreviousUnpaidMonths } from '../../utils/plans';
+import { isNonCuotaConcept, isClaseSueltaConcept, calculatePreviousUnpaidMonths, getMakeupWindowStartDate } from '../../utils/plans';
 import { getPayments, getPaymentConcepts, cancelMakeupClass, getStudentAttendances, getStudentById, acceptStudentTerms } from '../../services/api';
 import { TermsAndConditionsModal } from './TermsAndConditionsModal';
 import { ParentHeader } from './ParentHeader';
@@ -460,21 +460,22 @@ export const ParentPortal: React.FC<ParentPortalProps> = ({ student, onLogout })
   }, [payments, currentMonthStr, defaultMonthlyFee, currentStudent.monthlyFee]);
 
   const monthlyMetrics = useMemo(() => {
-    // 🔒 REGLA: Las ausencias rigen a partir de noviembre y se renuevan mes a mes (no acumulativas)
-    const eligibleAbsencesThisMonth = localAttendances.filter((a) =>
-      a.status === 'ABSENT' && !a.isMakeup && a.date.startsWith(currentMonthStr) && a.date >= '2026-11-01'
+    // 🔒 REGLA: Las ausencias se pueden recuperar dentro de los últimos 40 días corridos
+    const makeupWindowStart = getMakeupWindowStartDate(now);
+    const eligibleAbsences = localAttendances.filter((a) =>
+      a.status === 'ABSENT' && !a.isMakeup && a.date >= makeupWindowStart
     );
-    const completedMakeupsThisMonth = localAttendances.filter((a) =>
-      a.isMakeup && a.status === 'PRESENT' && a.date.startsWith(currentMonthStr) && a.date >= '2026-11-01'
+    const completedMakeups = localAttendances.filter((a) =>
+      a.isMakeup && a.status === 'PRESENT' && a.date >= makeupWindowStart
     );
     const pendingMakeup = localAttendances.find((a) => a.isMakeup && a.status === 'PENDING');
-    const remainingToRecover = Math.max(0, eligibleAbsencesThisMonth.length - completedMakeupsThisMonth.length - (pendingMakeup ? 1 : 0));
+    const remainingToRecover = Math.max(0, eligibleAbsences.length - completedMakeups.length - (pendingMakeup ? 1 : 0));
     return {
       toRecoverClasses: remainingToRecover,
       hasPendingMakeup: Boolean(pendingMakeup),
       pendingMakeupRecord: pendingMakeup || null,
     };
-  }, [localAttendances, currentMonthStr]);
+  }, [localAttendances, todayDateStr]);
 
   const handleMakeupSuccess = (newRecord: AttendanceRecord) => {
     setLocalAttendances((prev) => {

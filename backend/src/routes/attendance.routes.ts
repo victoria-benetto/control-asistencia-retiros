@@ -2,7 +2,7 @@ import { Router, Request, Response } from 'express';
 import { prisma } from '../utils/prisma';
 import { getTodayDateString, getTodayDayName } from '../utils/date';
 import { OFFICIAL_SHIFTS } from './student.routes';
-import { studentAttendsShift, isMakeupDisabledShift, isStudentMakeupDisabled } from '../utils/plans';
+import { studentAttendsShift, isMakeupDisabledShift, isStudentMakeupDisabled, getMakeupWindowStartDate } from '../utils/plans';
 
 const router = Router();
 
@@ -280,10 +280,9 @@ router.post('/makeup-request', async (req: Request, res: Response) => {
       });
     }
 
-    // 🔒 REGLA: Las ausencias rigen a partir de noviembre y se renuevan mes a mes (no acumulativas)
-    const targetMonthPrefix = targetDate.slice(0, 7);
-    const NOV_2026 = '2026-11';
-    const effectiveMonth = targetMonthPrefix >= NOV_2026 ? targetMonthPrefix : NOV_2026;
+    // 🔒 REGLA: Las ausencias se pueden recuperar dentro de los últimos 40 días corridos desde hoy
+    const todayStr = getTodayDateString();
+    const makeupWindowStart = getMakeupWindowStartDate(todayStr);
 
     const absencesCount = await prisma.attendanceRecord.count({
       where: {
@@ -291,8 +290,7 @@ router.post('/makeup-request', async (req: Request, res: Response) => {
         status: 'ABSENT',
         isMakeup: false,
         date: {
-          gte: `${effectiveMonth}-01`,
-          lte: `${effectiveMonth}-31`,
+          gte: makeupWindowStart,
         },
       },
     });
@@ -302,21 +300,20 @@ router.post('/makeup-request', async (req: Request, res: Response) => {
         studentId,
         isMakeup: true,
         date: {
-          gte: `${effectiveMonth}-01`,
-          lte: `${effectiveMonth}-31`,
+          gte: makeupWindowStart,
         },
       },
     });
 
     if (absencesCount === 0) {
       return res.status(400).json({
-        error: 'No tenés ausencias registradas para recuperar en este mes.',
+        error: 'No tenés ausencias registradas en los últimos 40 días para recuperar.',
       });
     }
 
     if (makeupsCount >= absencesCount) {
       return res.status(400).json({
-        error: `Solo podés recuperar tantas clases como ausencias tengas en el mes (${absencesCount}). Ya alcanzaste el límite disponible.`,
+        error: `Solo podés recuperar tantas clases como ausencias tengas en los últimos 40 días (${absencesCount}). Ya alcanzaste el límite disponible.`,
       });
     }
 
