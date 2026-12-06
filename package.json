@@ -6,7 +6,8 @@
     "vercel-build": "prisma generate --schema=backend/prisma/schema.prisma && cd frontend && npm install && npm run build",
     "build": "cd backend && npm install && npm run vercel-build && cd ../frontend && npm install && npm run build",
     "typecheck": "npm run typecheck --prefix backend && npm run typecheck --prefix frontend",
-    "test": "npm run test --prefix backend && npm run test --prefix frontend"
+    "test": "npm run test --prefix backend && npm run test --prefix frontend",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@prisma/client": "^5.10.0",
@@ -16,6 +17,7 @@
     "web-push": "^3.6.7"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "@types/web-push": "^3.6.4",
     "prisma": "^5.10.0",
     "typescript": "^5.3.3"

@@ -23,7 +23,9 @@ function sanitizeDatabaseEnvironment() {
   if (dbUrl) {
     process.env.DATABASE_URL = dbUrl;
     if (!process.env.DIRECT_URL) {
-      process.env.DIRECT_URL = dbUrl.replace(':6543/', ':5432/').replace('?pgbouncer=true', '');
+      process.env.DIRECT_URL = dbUrl
+        .replace(':6543/', ':5432/')
+        .replace(/([?&])pgbouncer=true(&?)/, (_m, p1, p2) => (p1 === '?' && p2 ? '?' : ''));
     }
   }
 }

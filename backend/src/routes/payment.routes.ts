@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { prisma } from '../utils/prisma';
 import { isNonCuotaConcept } from '../utils/plans';
+import { requireSuperAdmin } from '../utils/auth';
 import fs from 'fs';
 import path from 'path';
 
@@ -165,7 +166,7 @@ router.get('/concepts', async (_req: Request, res: Response) => {
   }
 });
 
-router.post('/concepts', async (req: Request, res: Response) => {
+router.post('/concepts', requireSuperAdmin, async (req: Request, res: Response) => {
   try {
     const { name, amount, description } = req.body;
     if (!name || amount === undefined) {
@@ -207,7 +208,7 @@ router.post('/concepts', async (req: Request, res: Response) => {
   }
 });
 
-router.put('/concepts/:id', async (req: Request, res: Response) => {
+router.put('/concepts/:id', requireSuperAdmin, async (req: Request, res: Response) => {
   const { id } = req.params;
   const { name, amount, description, isActive } = req.body;
 
@@ -241,7 +242,7 @@ router.put('/concepts/:id', async (req: Request, res: Response) => {
   }
 });
 
-router.delete('/concepts/:id', async (req: Request, res: Response) => {
+router.delete('/concepts/:id', requireSuperAdmin, async (req: Request, res: Response) => {
   const { id } = req.params;
   try {
     try {
@@ -307,7 +308,7 @@ router.get('/', async (req: Request, res: Response) => {
   }
 });
 
-router.post('/', async (req: Request, res: Response) => {
+router.post('/', requireSuperAdmin, async (req: Request, res: Response) => {
   try {
     const {
       studentId,
@@ -754,7 +755,7 @@ async function deletePaymentWithSurplus(id: string, res: Response) {
 }
 
 // Anulación masiva de todos los pagos de una alumna en un mes y sus excedentes vinculados (Volver a 0)
-router.delete('/reset-month', async (req: Request, res: Response) => {
+router.delete('/reset-month', requireSuperAdmin, async (req: Request, res: Response) => {
   const { studentId, month } = req.query;
   if (!studentId || !month) {
     return res.status(400).json({ error: 'studentId y month son requeridos' });
@@ -844,7 +845,7 @@ router.delete('/reset-month', async (req: Request, res: Response) => {
   }
 });
 
-router.put('/:id', async (req: Request, res: Response) => {
+router.put('/:id', requireSuperAdmin, async (req: Request, res: Response) => {
   const { id } = req.params;
   const { amount, expectedAmount, concept, operationNumber, paymentMethod, receiptUrl, notes, paidAt } = req.body;
 
@@ -1153,7 +1154,7 @@ router.put('/:id', async (req: Request, res: Response) => {
   }
 });
 
-router.delete('/:id', async (req: Request, res: Response) => {
+router.delete('/:id', requireSuperAdmin, async (req: Request, res: Response) => {
   const { id } = req.params;
   return await deletePaymentWithSurplus(id, res);
 });

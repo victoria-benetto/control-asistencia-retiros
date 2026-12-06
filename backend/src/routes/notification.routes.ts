@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { prisma } from '../utils/prisma';
+import { requireSuperAdmin } from '../utils/auth';
 import { getVapidPublicKey, getWebPushStatus, sendPushToStudent } from '../utils/webPush';
 import { runPaymentRemindersCron, getArgentinaDate } from '../utils/paymentReminderCron';
 
@@ -38,18 +39,8 @@ router.get('/status', async (_req: Request, res: Response) => {
  *     summary: Envía una notificación Push de prueba a los dispositivos de una alumna (Solo SuperAdmin)
  *     tags: [Notifications]
  */
-router.post('/test-push', async (req: Request, res: Response) => {
+router.post('/test-push', requireSuperAdmin, async (req: Request, res: Response) => {
   try {
-    const userDni = String(req.headers['x-user-dni'] || '').trim();
-    if (!userDni) {
-      return res.status(401).json({ error: 'Se requiere autenticación de SuperAdmin (x-user-dni)' });
-    }
-
-    const admin = await prisma.adminUser.findUnique({ where: { dni: userDni } });
-    if (!admin || admin.role !== 'SUPER_ADMIN') {
-      return res.status(403).json({ error: 'Solo la Super Administradora puede enviar notificaciones de prueba' });
-    }
-
     const { studentId, dni } = req.body || {};
     if (!studentId && !dni) {
       return res.status(400).json({ error: 'Debés indicar studentId o dni de la alumna' });

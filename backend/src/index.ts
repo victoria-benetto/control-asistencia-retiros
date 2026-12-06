@@ -12,6 +12,7 @@ import pickupRoutes from './routes/pickup.routes';
 import paymentRoutes from './routes/payment.routes';
 import expenseRoutes from './routes/expense.routes';
 import notificationRoutes from './routes/notification.routes';
+import { securityHeaders } from './utils/auth';
 
 dotenv.config();
 dotenv.config({ path: path.resolve(__dirname, '../.env') });
@@ -19,7 +20,9 @@ dotenv.config({ path: path.resolve(__dirname, '../.env') });
 const app = express();
 const PORT = process.env.PORT || 3001;
 
-// Middlewares
+// Middlewares y cabeceras de seguridad HTTP
+app.disable('x-powered-by');
+app.use(securityHeaders);
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
 
@@ -66,12 +69,12 @@ app.get('/api/health', async (_req, res) => {
   }
 });
 
-// Manejador global de errores para prevenir colapsos 500 no capturados
+// Manejador global de errores sin exponer stack traces en producción
 app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   console.error('🔥 Error global capturado en Express:', err);
-  res.status(200).json({
-    error: 'Error de servidor capturado limpiamente',
-    details: err?.message || String(err),
+  res.status(500).json({
+    error: 'Error interno del servidor.',
+    ...(process.env.NODE_ENV !== 'production' ? { details: err?.message || String(err) } : {}),
   });
 });
 

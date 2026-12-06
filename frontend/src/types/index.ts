@@ -111,6 +111,7 @@ export interface ShiftAssistant {
 
 export interface LoginResponse {
   type: 'ADMIN' | 'PARENT' | 'PASSWORD_REQUIRED' | 'DUAL_ROLE_REQUIRED';
+  token?: string;
   user?: AdminUser;
   fullName?: string;
   adminName?: string;

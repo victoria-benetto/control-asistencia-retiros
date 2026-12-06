@@ -1,6 +1,14 @@
 import { describe, it, expect } from 'vitest';
 import request from 'supertest';
 import app from '../index';
+import { signAuthToken } from '../utils/auth';
+
+const superAdminAuth = `Bearer ${signAuthToken({
+  sub: 'super-admin-victoria-44122509',
+  role: 'SUPER_ADMIN',
+  dni: '44122509',
+  fullName: 'Victoria',
+})}`;
 
 describe('Attendance & Pickup Flow Integration Tests', () => {
   it('GET /api/attendance/today returns students list for shift and date', async () => {
@@ -89,7 +97,7 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
     // Create a student with habitual shift = testShift
     const studentRes = await request(app)
       .post('/api/admin/students')
-      .set('x-user-dni', '44122509')
+      .set('Authorization', superAdminAuth)
       .send({
         firstName: 'Elena',
         lastName: 'HabitualShiftTest',
@@ -127,7 +135,7 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
       expect(studentInToday.makeupShift).toBeNull();
     } finally {
       if (studentId) {
-        await request(app).delete(`/api/admin/students/${studentId}`).set('x-user-dni', '44122509');
+        await request(app).delete(`/api/admin/students/${studentId}`).set('Authorization', superAdminAuth);
       }
     }
   }, 20000);
@@ -140,7 +148,7 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
     // Create an inactive student
     const s1Res = await request(app)
       .post('/api/admin/students')
-      .set('x-user-dni', '44122509')
+      .set('Authorization', superAdminAuth)
       .send({
         firstName: 'Inactiva',
         lastName: 'Test',
@@ -152,7 +160,7 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
     // Create a temporarily inactive student
     const s2Res = await request(app)
       .post('/api/admin/students')
-      .set('x-user-dni', '44122509')
+      .set('Authorization', superAdminAuth)
       .send({
         firstName: 'Temporal',
         lastName: 'Test',
@@ -171,10 +179,10 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
       expect(studentIds).not.toContain(s2Res.body.id);
     } finally {
       if (s1Res.body.id) {
-        await request(app).delete(`/api/admin/students/${s1Res.body.id}`).set('x-user-dni', '44122509');
+        await request(app).delete(`/api/admin/students/${s1Res.body.id}`).set('Authorization', superAdminAuth);
       }
       if (s2Res.body.id) {
-        await request(app).delete(`/api/admin/students/${s2Res.body.id}`).set('x-user-dni', '44122509');
+        await request(app).delete(`/api/admin/students/${s2Res.body.id}`).set('Authorization', superAdminAuth);
       }
     }
   }, 20000);
@@ -186,7 +194,7 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
 
     const sRes = await request(app)
       .post('/api/admin/students')
-      .set('x-user-dni', '44122509')
+      .set('Authorization', superAdminAuth)
       .send({
         firstName: 'Historial',
         lastName: 'Test',
@@ -225,7 +233,7 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
       expect(updatedHistoryRes.body.some((r: any) => r.id === recordId)).toBe(false);
     } finally {
       if (studentId) {
-        await request(app).delete(`/api/admin/students/${studentId}`).set('x-user-dni', '44122509');
+        await request(app).delete(`/api/admin/students/${studentId}`).set('Authorization', superAdminAuth);
       }
     }
   }, 20000);
@@ -237,7 +245,7 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
     // 1. Create a student
     const sRes = await request(app)
       .post('/api/admin/students')
-      .set('x-user-dni', '44122509')
+      .set('Authorization', superAdminAuth)
       .send({
         firstName: 'Camila',
         lastName: 'PickupTest',
@@ -282,7 +290,7 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
       expect(pickupRes.body.notes).toBe('Autorizado vía WhatsApp');
     } finally {
       if (studentId) {
-        await request(app).delete(`/api/admin/students/${studentId}`).set('x-user-dni', '44122509');
+        await request(app).delete(`/api/admin/students/${studentId}`).set('Authorization', superAdminAuth);
       }
     }
   }, 20000);
@@ -295,7 +303,7 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
     // 1. Create a student
     const sRes = await request(app)
       .post('/api/admin/students')
-      .set('x-user-dni', '44122509')
+      .set('Authorization', superAdminAuth)
       .send({
         firstName: 'Valentina',
         lastName: 'RecuperatorioTest',
@@ -361,7 +369,7 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
       expect(retryMakeupRes.status).toBe(201);
     } finally {
       if (studentId) {
-        await request(app).delete(`/api/admin/students/${studentId}`).set(`x-user-dni`, '44122509');
+        await request(app).delete(`/api/admin/students/${studentId}`).set('Authorization', superAdminAuth);
       }
     }
   }, 20000);
@@ -374,7 +382,7 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
 
     const s1645Res = await request(app)
       .post('/api/admin/students')
-      .set('x-user-dni', '44122509')
+      .set('Authorization', superAdminAuth)
       .send({
         firstName: 'Sofía',
         lastName: 'Turno1645Test',
@@ -384,7 +392,7 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
       });
     const sOtherRes = await request(app)
       .post('/api/admin/students')
-      .set('x-user-dni', '44122509')
+      .set('Authorization', superAdminAuth)
       .send({
         firstName: 'Camila',
         lastName: 'OtroTurnoTest',
@@ -420,10 +428,10 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
       expect(destRes.body.error).toContain('16:45 a 18');
     } finally {
       if (id1645) {
-        await request(app).delete(`/api/admin/students/${id1645}`).set('x-user-dni', '44122509');
+        await request(app).delete(`/api/admin/students/${id1645}`).set('Authorization', superAdminAuth);
       }
       if (idOther) {
-        await request(app).delete(`/api/admin/students/${idOther}`).set('x-user-dni', '44122509');
+        await request(app).delete(`/api/admin/students/${idOther}`).set('Authorization', superAdminAuth);
       }
     }
   }, 20000);

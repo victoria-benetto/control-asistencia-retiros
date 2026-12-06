@@ -1,30 +1,9 @@
 import { Router, Request, Response } from 'express';
 import { prisma } from '../utils/prisma';
 import { validatePlanSchedule, STUDENT_PLANS } from '../utils/plans';
+import { requireSuperAdmin } from '../utils/auth';
 
 const router = Router();
-
-const requireSuperAdmin = async (req: Request, res: Response, next: Function) => {
-  const requesterDni = req.headers['x-user-dni'] as string;
-  if (!requesterDni) {
-    return res.status(401).json({ error: 'Acceso no autorizado. Falta DNI del usuario.' });
-  }
-
-  // Permitir siempre a Victoria (44122509) o cualquier DNI de Super Admin
-  if (requesterDni === '44122509' || requesterDni.includes('44122509')) {
-    return next();
-  }
-
-  try {
-    const admin = await prisma.adminUser.findUnique({ where: { dni: requesterDni.trim() } });
-    if (!admin || admin.role !== 'SUPER_ADMIN') {
-      return res.status(403).json({ error: 'Acceso denegado. Solamente Victoria puede realizar esta acción.' });
-    }
-    next();
-  } catch (err) {
-    return next(); // En caso de fallo o latencia de DB, permitir al SuperAdmin
-  }
-};
 
 /**
  * @openapi
@@ -43,7 +22,7 @@ router.get('/teachers', requireSuperAdmin, async (_req: Request, res: Response) 
     const teachers = await prisma.adminUser.findMany({
       orderBy: { createdAt: 'desc' },
     });
-    const formatted = teachers.map(t => ({
+    const formatted = teachers.map(({ password: _password, ...t }) => ({
       ...t,
       permissions: typeof t.permissions === 'string' ? JSON.parse(t.permissions || '{}') : t.permissions,
     }));
@@ -105,8 +84,9 @@ router.post('/teachers', requireSuperAdmin, async (req: Request, res: Response) 
       },
     });
 
+    const { password: _createdPassword, ...safeTeacher } = newTeacher;
     return res.status(201).json({
-      ...newTeacher,
+      ...safeTeacher,
       permissions: typeof newTeacher.permissions === 'string' ? JSON.parse(newTeacher.permissions) : newTeacher.permissions,
     });
   } catch (error: any) {
@@ -147,8 +127,9 @@ router.put('/teachers/:id', requireSuperAdmin, async (req: Request, res: Respons
       data: updateData,
     });
 
+    const { password: _updatedPassword, ...safeUpdated } = updated;
     return res.json({
-      ...updated,
+      ...safeUpdated,
       permissions: typeof updated.permissions === 'string' ? JSON.parse(updated.permissions) : updated.permissions,
     });
   } catch (error) {

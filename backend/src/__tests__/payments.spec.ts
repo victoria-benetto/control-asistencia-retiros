@@ -109,9 +109,23 @@ vi.mock('../utils/prisma', () => {
 });
 
 import paymentRouter from '../routes/payment.routes';
+import { signAuthToken } from '../utils/auth';
+
+const testSuperAdminToken = signAuthToken({
+  sub: 'super-admin-victoria-44122509',
+  role: 'SUPER_ADMIN',
+  dni: '44122509',
+  fullName: 'Victoria',
+});
 
 const testApp = express();
 testApp.use(express.json());
+testApp.use((req, _res, next) => {
+  if (!req.headers.authorization) {
+    req.headers.authorization = `Bearer ${testSuperAdminToken}`;
+  }
+  next();
+});
 testApp.use('/api/payments', paymentRouter);
 
 describe('Payment System Unit Tests: Trazabilidad, Excedentes, Modificación y Anulación a 0', () => {

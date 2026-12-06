@@ -1,6 +1,21 @@
 import { describe, it, expect } from 'vitest';
 import request from 'supertest';
 import app from '../index';
+import { signAuthToken } from '../utils/auth';
+
+const superAdminAuth = `Bearer ${signAuthToken({
+  sub: 'super-admin-victoria-44122509',
+  role: 'SUPER_ADMIN',
+  dni: '44122509',
+  fullName: 'Victoria',
+})}`;
+
+const teacherAuth = `Bearer ${signAuthToken({
+  sub: 'admin-maria-43213538',
+  role: 'ADMIN',
+  dni: '43213538',
+  fullName: 'Profe María',
+})}`;
 
 describe('Student ABM Integration Tests & Bug Regressions', () => {
   it('Regression Test for Bug 210d9bc: Empty authorizedPeople rows should be sanitized without throwing DB errors', async () => {
@@ -19,7 +34,7 @@ describe('Student ABM Integration Tests & Bug Regressions', () => {
 
     const res = await request(app)
       .post('/api/admin/students')
-      .set('x-user-dni', '44122509') // SuperAdmin header
+      .set('Authorization', superAdminAuth) // SuperAdmin header
       .send(payload);
 
     expect(res.status).toBe(201);
@@ -30,7 +45,7 @@ describe('Student ABM Integration Tests & Bug Regressions', () => {
     if (res.body.id) {
       await request(app)
         .delete(`/api/admin/students/${res.body.id}`)
-        .set('x-user-dni', '44122509');
+        .set('Authorization', superAdminAuth);
     }
   });
 
@@ -44,7 +59,7 @@ describe('Student ABM Integration Tests & Bug Regressions', () => {
 
     const res = await request(app)
       .post('/api/admin/students')
-      .set('x-user-dni', '43213538') // Regular Admin Teacher
+      .set('Authorization', teacherAuth) // Regular Admin Teacher
       .send(payload);
 
     expect(res.status).toBe(403);
@@ -55,7 +70,7 @@ describe('Student ABM Integration Tests & Bug Regressions', () => {
     const testDni = `98${Date.now().toString().slice(-6)}`;
     const createRes = await request(app)
       .post('/api/admin/students')
-      .set('x-user-dni', '44122509')
+      .set('Authorization', superAdminAuth)
       .send({
         firstName: 'Status',
         lastName: 'TestStudent',
@@ -72,7 +87,7 @@ describe('Student ABM Integration Tests & Bug Regressions', () => {
       // Update status to INACTIVE
       const updateRes1 = await request(app)
         .put(`/api/admin/students/${studentId}`)
-        .set('x-user-dni', '44122509')
+        .set('Authorization', superAdminAuth)
         .send({ status: 'INACTIVE' });
 
       expect(updateRes1.status).toBe(200);
@@ -81,7 +96,7 @@ describe('Student ABM Integration Tests & Bug Regressions', () => {
       // Update status back to ACTIVE
       const updateRes2 = await request(app)
         .put(`/api/admin/students/${studentId}`)
-        .set('x-user-dni', '44122509')
+        .set('Authorization', superAdminAuth)
         .send({ status: 'ACTIVE' });
 
       expect(updateRes2.status).toBe(200);
@@ -99,7 +114,7 @@ describe('Student ABM Integration Tests & Bug Regressions', () => {
       expect(Array.isArray(found.attendances)).toBe(true);
     } finally {
       if (studentId) {
-        await request(app).delete(`/api/admin/students/${studentId}`).set('x-user-dni', '44122509');
+        await request(app).delete(`/api/admin/students/${studentId}`).set('Authorization', superAdminAuth);
       }
     }
   });
@@ -108,7 +123,7 @@ describe('Student ABM Integration Tests & Bug Regressions', () => {
     const testDni = `97${Date.now().toString().slice(-6)}`;
     const createRes = await request(app)
       .post('/api/admin/students')
-      .set('x-user-dni', '44122509')
+      .set('Authorization', superAdminAuth)
       .send({
         firstName: 'TermsTest',
         lastName: 'Student',
@@ -136,7 +151,7 @@ describe('Student ABM Integration Tests & Bug Regressions', () => {
       expect(getRes.body.termsAcceptedAt).toBeDefined();
     } finally {
       if (studentId) {
-        await request(app).delete(`/api/admin/students/${studentId}`).set('x-user-dni', '44122509');
+        await request(app).delete(`/api/admin/students/${studentId}`).set('Authorization', superAdminAuth);
       }
     }
   });

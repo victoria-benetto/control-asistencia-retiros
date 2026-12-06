@@ -12,6 +12,28 @@ import {
 } from '../types';
 
 const API_BASE = '/api';
+const SESSION_STORAGE_KEY = 'vulpiare_session_active';
+
+function getStoredAuthToken(): string | null {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return null;
+    const raw = window.localStorage.getItem(SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return typeof parsed?.token === 'string' && parsed.token.trim() ? parsed.token.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+function withAuthHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  const headers: Record<string, string> = { ...extra };
+  const token = getStoredAuthToken();
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+  return headers;
+}
 
 async function parseResponse<T>(res: Response): Promise<T> {
   if (!res.ok) {
@@ -40,7 +62,7 @@ export async function loginWithDNI(dni: string, password?: string, roleChoice?: 
 // Admins (Profesores)
 export async function getTeachers(userDni: string): Promise<AdminUser[]> {
   const res = await fetch(`${API_BASE}/admin/teachers`, {
-    headers: { 'x-user-dni': userDni },
+    headers: withAuthHeaders({ 'x-user-dni': userDni }),
   });
   return parseResponse(res);
 }
@@ -48,10 +70,10 @@ export async function getTeachers(userDni: string): Promise<AdminUser[]> {
 export async function createTeacher(userDni: string, teacherData: { dni: string; fullName: string; password?: string; permissions: any }): Promise<AdminUser> {
   const res = await fetch(`${API_BASE}/admin/teachers`, {
     method: 'POST',
-    headers: {
+    headers: withAuthHeaders({
       'Content-Type': 'application/json',
       'x-user-dni': userDni,
-    },
+    }),
     body: JSON.stringify(teacherData),
   });
   return parseResponse(res);
@@ -60,10 +82,10 @@ export async function createTeacher(userDni: string, teacherData: { dni: string;
 export async function updateTeacher(userDni: string, id: string, teacherData: { fullName?: string; password?: string; permissions?: any }): Promise<AdminUser> {
   const res = await fetch(`${API_BASE}/admin/teachers/${id}`, {
     method: 'PUT',
-    headers: {
+    headers: withAuthHeaders({
       'Content-Type': 'application/json',
       'x-user-dni': userDni,
-    },
+    }),
     body: JSON.stringify(teacherData),
   });
   return parseResponse(res);
@@ -72,7 +94,7 @@ export async function updateTeacher(userDni: string, id: string, teacherData: { 
 export async function deleteTeacher(userDni: string, id: string): Promise<void> {
   const res = await fetch(`${API_BASE}/admin/teachers/${id}`, {
     method: 'DELETE',
-    headers: { 'x-user-dni': userDni },
+    headers: withAuthHeaders({ 'x-user-dni': userDni }),
   });
   return parseResponse(res);
 }
@@ -105,10 +127,10 @@ export async function acceptStudentTerms(studentId: string, version: string = '2
 export async function createStudent(userDni: string, studentData: any): Promise<Student> {
   const res = await fetch(`${API_BASE}/admin/students`, {
     method: 'POST',
-    headers: {
+    headers: withAuthHeaders({
       'Content-Type': 'application/json',
       'x-user-dni': userDni,
-    },
+    }),
     body: JSON.stringify(studentData),
   });
   return parseResponse(res);
@@ -117,10 +139,10 @@ export async function createStudent(userDni: string, studentData: any): Promise<
 export async function updateStudent(userDni: string, id: string, studentData: any): Promise<Student> {
   const res = await fetch(`${API_BASE}/admin/students/${id}`, {
     method: 'PUT',
-    headers: {
+    headers: withAuthHeaders({
       'Content-Type': 'application/json',
       'x-user-dni': userDni,
-    },
+    }),
     body: JSON.stringify(studentData),
   });
   return parseResponse(res);
@@ -129,7 +151,7 @@ export async function updateStudent(userDni: string, id: string, studentData: an
 export async function deleteStudent(userDni: string, id: string): Promise<void> {
   const res = await fetch(`${API_BASE}/admin/students/${id}`, {
     method: 'DELETE',
-    headers: { 'x-user-dni': userDni },
+    headers: withAuthHeaders({ 'x-user-dni': userDni }),
   });
   return parseResponse(res);
 }
@@ -263,7 +285,7 @@ export async function getPaymentConcepts(): Promise<PaymentConcept[]> {
 export async function createPaymentConcept(data: { name: string; amount: number; description?: string }): Promise<PaymentConcept> {
   const res = await fetch(`${API_BASE}/payments/concepts`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: withAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(data),
   });
   return parseResponse(res);
@@ -275,7 +297,7 @@ export async function updatePaymentConcept(
 ): Promise<PaymentConcept> {
   const res = await fetch(`${API_BASE}/payments/concepts/${id}`, {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
+    headers: withAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(data),
   });
   return parseResponse(res);
@@ -284,6 +306,7 @@ export async function updatePaymentConcept(
 export async function deletePaymentConcept(id: string): Promise<{ success: boolean; message: string }> {
   const res = await fetch(`${API_BASE}/payments/concepts/${id}`, {
     method: 'DELETE',
+    headers: withAuthHeaders(),
   });
   return parseResponse(res);
 }
@@ -317,7 +340,7 @@ export async function savePayment(paymentData: {
 }): Promise<PaymentRecord> {
   const res = await fetch(`${API_BASE}/payments`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: withAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(paymentData),
   });
   return parseResponse(res);
@@ -338,7 +361,7 @@ export async function updatePayment(
 ): Promise<PaymentRecord> {
   const res = await fetch(`${API_BASE}/payments/${id}`, {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
+    headers: withAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(paymentData),
   });
   return parseResponse(res);
@@ -347,6 +370,7 @@ export async function updatePayment(
 export async function deletePayment(id: string): Promise<{ success: boolean; message: string }> {
   const res = await fetch(`${API_BASE}/payments/${id}`, {
     method: 'DELETE',
+    headers: withAuthHeaders(),
   });
   return parseResponse(res);
 }
@@ -355,6 +379,7 @@ export async function resetMonthPayments(studentId: string, month: string): Prom
   const params = new URLSearchParams({ studentId, month });
   const res = await fetch(`${API_BASE}/payments/reset-month?${params.toString()}`, {
     method: 'DELETE',
+    headers: withAuthHeaders(),
   });
   return parseResponse(res);
 }
@@ -369,7 +394,9 @@ export async function getExpenses(month?: string): Promise<FixedExpense[]> {
   if (month) params.append('month', month);
   const queryString = params.toString();
   const url = queryString ? `${API_BASE}/expenses?${queryString}` : `${API_BASE}/expenses`;
-  const res = await fetch(url);
+  const res = await fetch(url, {
+    headers: withAuthHeaders(),
+  });
   return parseResponse(res);
 }
 
@@ -386,7 +413,7 @@ export async function createExpense(expenseData: {
 }): Promise<FixedExpense> {
   const res = await fetch(`${API_BASE}/expenses`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: withAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(expenseData),
   });
   return parseResponse(res);
@@ -398,7 +425,7 @@ export async function updateExpense(
 ): Promise<FixedExpense> {
   const res = await fetch(`${API_BASE}/expenses/${id}`, {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
+    headers: withAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(expenseData),
   });
   return parseResponse(res);
@@ -407,6 +434,7 @@ export async function updateExpense(
 export async function deleteExpense(id: string): Promise<{ success: boolean; message: string }> {
   const res = await fetch(`${API_BASE}/expenses/${id}`, {
     method: 'DELETE',
+    headers: withAuthHeaders(),
   });
   return parseResponse(res);
 }
@@ -418,7 +446,7 @@ export async function replicateExpense(
 ): Promise<FixedExpense> {
   const res = await fetch(`${API_BASE}/expenses/${id}/replicate`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: withAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ targetMonth, amount }),
   });
   return parseResponse(res);
@@ -432,7 +460,7 @@ export async function replicateMonthExpenses(
 ): Promise<{ success: boolean; message: string; expenses: FixedExpense[] }> {
   const res = await fetch(`${API_BASE}/expenses/replicate-month`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: withAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ fromMonth, toMonth, expenseIds, customAmounts }),
   });
   return parseResponse(res);

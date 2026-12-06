@@ -28,6 +28,8 @@ describe('Unified Auth & Access Flow Integration Tests', () => {
 
     expect(resCorrectPass.status).toBe(200);
     expect(resCorrectPass.body.type).toBe('ADMIN');
+    expect(typeof resCorrectPass.body.token).toBe('string');
+    expect(resCorrectPass.body.token.split('.')).toHaveLength(3);
     expect(resCorrectPass.body.user.role).toBe('SUPER_ADMIN');
     expect(resCorrectPass.body.user.dni).toBe('44122509');
   });
@@ -48,6 +50,7 @@ describe('Unified Auth & Access Flow Integration Tests', () => {
 
     expect(resCorrectPass.status).toBe(200);
     expect(resCorrectPass.body.type).toBe('ADMIN');
+    expect(typeof resCorrectPass.body.token).toBe('string');
     expect(resCorrectPass.body.user.role).toBe('ADMIN');
   });
 

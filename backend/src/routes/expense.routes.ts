@@ -1,9 +1,11 @@
 import { Router, Request, Response } from 'express';
 import { prisma } from '../utils/prisma';
+import { requireSuperAdmin } from '../utils/auth';
 import fs from 'fs';
 import path from 'path';
 
 const router = Router();
+router.use(requireSuperAdmin);
 
 interface LocalExpense {
   id: string;

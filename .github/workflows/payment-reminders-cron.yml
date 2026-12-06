@@ -12,8 +12,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Invocar endpoint de recordatorios en producción
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
-          RESPONSE=$(curl -sS -w "\n%{http_code}" "https://vulpiareasistencias.vercel.app/api/notifications/cron/send-payment-reminders")
+          if [ -n "$CRON_SECRET" ]; then
+            RESPONSE=$(curl -sS -w "\n%{http_code}" -H "x-cron-secret: $CRON_SECRET" "https://vulpiareasistencias.vercel.app/api/notifications/cron/send-payment-reminders")
+          else
+            RESPONSE=$(curl -sS -w "\n%{http_code}" "https://vulpiareasistencias.vercel.app/api/notifications/cron/send-payment-reminders")
+          fi
           HTTP_CODE=$(echo "$RESPONSE" | tail -n1)
           BODY=$(echo "$RESPONSE" | sed '$d')
           echo "HTTP Status: $HTTP_CODE"

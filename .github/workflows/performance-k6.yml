@@ -1,0 +1,42 @@
+name: Performance Tests (k6)
+
+on:
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: 'Escenario de rendimiento a ejecutar'
+        required: true
+        default: 'load'
+        type: choice
+        options:
+          - load
+          - spike
+          - stress
+          - soak
+      base_url:
+        description: 'URL base del entorno objetivo (usar develop/preview, no producción en estrés)'
+        required: true
+        default: 'https://vulpiareasistencias.vercel.app'
+        type: string
+      student_dni:
+        description: 'DNI de alumna de prueba en el entorno objetivo'
+        required: false
+        default: '52041890'
+        type: string
+
+jobs:
+  k6-performance:
+    name: Run k6 (${{ inputs.scenario }})
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run k6 ${{ inputs.scenario }} test
+        uses: grafana/k6-action@v0.3.1
+        with:
+          filename: perf/k6/${{ inputs.scenario }}.js
+        env:
+          BASE_URL: ${{ inputs.base_url }}
+          TEST_STUDENT_DNI: ${{ inputs.student_dni }}

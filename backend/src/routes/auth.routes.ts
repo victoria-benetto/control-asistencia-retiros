@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { prisma } from '../utils/prisma';
+import { signAuthToken, safeStringEqual } from '../utils/auth';
 
 const router = Router();
 
@@ -87,12 +88,13 @@ router.post('/login', async (req: Request, res: Response) => {
       const superAdminPass = process.env.SUPER_ADMIN_PASSWORD || 'Vulpiare2026!';
       const defaultTeacherPass = process.env.DEFAULT_TEACHER_PASSWORD || '123456';
 
-      // Validación de contraseña
-      const validPassword = adminUser.password
-        ? adminUser.password === cleanPassword
+      // Validación de contraseña en tiempo constante
+      const expectedPassword = adminUser.password
+        ? adminUser.password
         : (adminUser.role === 'SUPER_ADMIN' || adminUser.dni === '44122509')
-          ? cleanPassword === superAdminPass
-          : cleanPassword === defaultTeacherPass;
+          ? superAdminPass
+          : defaultTeacherPass;
+      const validPassword = safeStringEqual(cleanPassword, expectedPassword);
 
       if (!validPassword) {
         return res.status(401).json({ error: 'Contraseña incorrecta. Por favor verifique e intente nuevamente.' });
@@ -107,8 +109,16 @@ router.post('/login', async (req: Request, res: Response) => {
         permissionsParsed = { canAttendance: true, canPickups: true, canHistory: true };
       }
 
+      const token = signAuthToken({
+        sub: adminUser.id,
+        role: adminUser.role === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : 'ADMIN',
+        dni: adminUser.dni,
+        fullName: adminUser.fullName,
+      });
+
       return res.json({
         type: 'ADMIN',
+        token,
         user: {
           id: adminUser.id,
           dni: adminUser.dni,
@@ -121,8 +131,16 @@ router.post('/login', async (req: Request, res: Response) => {
 
     // 👧 CASO 2: Ingreso como ALUMNA (Portal de Padres)
     if (student && (roleChoice === 'STUDENT' || !adminUser)) {
+      const token = signAuthToken({
+        sub: student.id,
+        role: 'PARENT',
+        dni: student.dni,
+        studentId: student.id,
+      });
+
       return res.json({
         type: 'PARENT',
+        token,
         student: {
           id: student.id,
           firstName: student.firstName,
@@ -151,11 +169,19 @@ router.post('/login', async (req: Request, res: Response) => {
     if (!password) {
       return res.json({ type: 'PASSWORD_REQUIRED', fullName: 'Victoria', role: 'SUPER_ADMIN' });
     }
-    if (password.trim() !== 'Vulpiare2026!') {
+    const superAdminPass = process.env.SUPER_ADMIN_PASSWORD || 'Vulpiare2026!';
+    if (!safeStringEqual(password.trim(), superAdminPass)) {
       return res.status(401).json({ error: 'Contraseña incorrecta.' });
     }
+    const token = signAuthToken({
+      sub: 'super-admin-victoria-44122509',
+      role: 'SUPER_ADMIN',
+      dni: '44122509',
+      fullName: 'Victoria',
+    });
     return res.json({
       type: 'ADMIN',
+      token,
       user: {
         id: 'super-admin-victoria-44122509',
         dni: '44122509',
@@ -170,11 +196,19 @@ router.post('/login', async (req: Request, res: Response) => {
     if (!password) {
       return res.json({ type: 'PASSWORD_REQUIRED', fullName: 'Profe María', role: 'ADMIN' });
     }
-    if (password.trim() !== '123456') {
+    const defaultTeacherPass = process.env.DEFAULT_TEACHER_PASSWORD || '123456';
+    if (!safeStringEqual(password.trim(), defaultTeacherPass)) {
       return res.status(401).json({ error: 'Contraseña incorrecta.' });
     }
+    const token = signAuthToken({
+      sub: 'admin-maria-43213538',
+      role: 'ADMIN',
+      dni: '43213538',
+      fullName: 'Profe María',
+    });
     return res.json({
       type: 'ADMIN',
+      token,
       user: {
         id: 'admin-maria-43213538',
         dni: '43213538',

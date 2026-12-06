@@ -35,7 +35,12 @@ export function App() {
       try {
         const parsed = JSON.parse(saved);
         if (parsed.type === 'ADMIN' && parsed.user) {
-          setCurrentUser(parsed.user);
+          if (parsed.token) {
+            setCurrentUser(parsed.user);
+          } else {
+            // Sesión antigua sin token JWT firmado: solicitar re-login limpio
+            localStorage.removeItem(SESSION_STORAGE_KEY);
+          }
         } else if (parsed.type === 'PARENT' && parsed.student) {
           setParentStudent(parsed.student);
         }
@@ -51,11 +56,17 @@ export function App() {
       setParentStudent(null);
       setActiveTab('attendance');
       setSelectedShift(getDefaultShiftForDate());
-      localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify({ type: 'ADMIN', user: data.user }));
+      localStorage.setItem(
+        SESSION_STORAGE_KEY,
+        JSON.stringify({ type: 'ADMIN', user: data.user, token: data.token })
+      );
     } else if (data.type === 'PARENT' && data.student) {
       setParentStudent(data.student);
       setCurrentUser(null);
-      localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify({ type: 'PARENT', student: data.student }));
+      localStorage.setItem(
+        SESSION_STORAGE_KEY,
+        JSON.stringify({ type: 'PARENT', student: data.student, token: data.token })
+      );
     }
   };
 

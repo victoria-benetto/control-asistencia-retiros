@@ -4,6 +4,28 @@ Memoria persistente del proyecto para seguimiento de arquitectura, decisiones y 
 
 ---
 
+## 🛡️ Seguridad JWT + Suite E2E Playwright + Rendimiento k6 + Mejoras UX Mobile
+**Fecha**: 5–6 de Diciembre 2026
+**Hitos completados**:
+1. **Seguridad y Autenticación JWT HS256 (`backend/src/utils/auth.ts`)**:
+   - Firma y verificación RFC 7519 (`HS256`) con `crypto` nativo y `timingSafeEqual` (cero dependencias externas).
+   - Eliminación del bypass por header plano `x-user-dni` y del *fail-open* en `requireSuperAdmin`.
+   - Protección con `SUPER_ADMIN` JWT en `/api/admin/*`, `/api/expenses/*`, `/api/notifications/test-push` y escrituras de `/api/payments/*`.
+   - Eliminación del campo `password` en respuestas de `/api/admin/teachers`, cabeceras OWASP (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, HSTS, sin `X-Powered-By`) y HTTP `500` real en manejador de errores.
+   - Suite dedicada `backend/src/__tests__/security.spec.ts` (`13` pruebas: integridad JWT, `alg:none`, expiración, spoofing, escalación de privilegios, SQLi y headers) + auditoría `npm audit` en CI.
+2. **Pruebas E2E en navegador real (`playwright.config.ts`, `e2e/vulpiare.e2e.spec.ts`)**:
+   - `@playwright/test` en `devDependencies` raíz (`npm run test:e2e`) + job `e2e-tests` en `.github/workflows/ci.yml`.
+   - `3/3` flujos críticos en viewport móvil `430×932`: familia turno `16:45 a 18` (sin recuperatorios, Retiro Confirmado, Copiar alias, filtro por mes/año, scroll-to-top), exclusión de `16:45 a 18` en modal de recuperatorios y login SuperAdmin con JWT + buscador `X`.
+3. **Pruebas de Rendimiento con `k6` (`perf/k6/`)**:
+   - Escenarios `load.js`, `spike.js`, `stress.js` y `soak.js` + workflow manual `.github/workflows/performance-k6.yml` (`workflow_dispatch`).
+4. **Mejoras funcionales y UX mobile desplegadas (`af3fcca`..`c82122a`)**:
+   - Bloqueo completo de recuperatorios para el turno `16:45 a 18` (origen y destino).
+   - Alias `victoria.benetto.mp` con botón `Copiar` y título limpio `Cuota Mensual` en `PaymentsTab`.
+   - Safe-area iPhone (Dynamic Island / iPhone 17 Pro Max), botón `X` en todos los buscadores, contención iOS de inputs `date`/`month`, filtro por mes/año (`Dic - 2026`, `Ene - 2027`) en `AttendanceTab` y scroll automático al tope al tocar pestañas.
+- **Total de pruebas automatizadas pasando**: `117` (`52` backend + `62` frontend + `3` E2E Playwright).
+
+---
+
 ## 🧾 Alerta de Meses Previos Adeudados en Portal Alumna (`PaymentsTab`)
 **Fecha**: 4 de Diciembre 2026
 **Detalle**:
