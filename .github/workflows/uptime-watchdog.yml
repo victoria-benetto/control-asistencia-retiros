@@ -50,11 +50,11 @@ jobs:
         id: resolve-url
         shell: bash
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ inputs.target_url }}" ]; then
             URL="${{ inputs.target_url }}"
-          elif [ "${{ github.event_name }}" = "deployment_status" ] && [ -n "${{ github.event.deployment_status.environment_url }}" ]; then
-            URL="${{ github.event.deployment_status.environment_url }}"
           else
+            # Para schedule y deployment_status de Production usar siempre el dominio público canónico
+            # (la environment_url hash de Vercel suele tener Deployment Protection HTTP 401).
             URL="https://vulpiareasistencias.vercel.app"
           fi
           echo "url=${URL%/}" >> "$GITHUB_OUTPUT"

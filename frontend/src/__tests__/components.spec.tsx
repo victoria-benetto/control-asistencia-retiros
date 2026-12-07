@@ -461,7 +461,7 @@ describe('Frontend Component Unit & Integration Tests', () => {
       expect(onOpen).toHaveBeenCalled();
     });
 
-    it('renders dedicated section with ALL scheduled makeups and cancel button', () => {
+    it('renders makeup classes inline inside attendance cards (without top summary box) and supports cancel button', () => {
       const onCancel = vi.fn();
       const attendances = [
         {
@@ -504,11 +504,11 @@ describe('Frontend Component Unit & Integration Tests', () => {
         />
       );
 
-      expect(screen.getByRole('heading', { name: /clases de recuperación agendadas/i })).toBeInTheDocument();
-      expect(screen.getByText(/Pendiente de asistencia/i)).toBeInTheDocument();
-      expect(screen.getByText(/Asistida \/ Completada/i)).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: /clases de recuperación agendadas/i })).not.toBeInTheDocument();
+      expect(screen.getAllByText(/Clase de Recuperación Agendada/i)).toHaveLength(2);
+      expect(screen.getByText(/Recuperatorio Agendado \(Pendiente\)/i)).toBeInTheDocument();
 
-      const cancelBtn = screen.getAllByRole('button', { name: /cancelar \/ cambiar fecha/i })[0];
+      const cancelBtn = screen.getByRole('button', { name: /cancelar \/ cambiar fecha/i });
       fireEvent.click(cancelBtn);
       expect(onCancel).toHaveBeenCalledWith('makeup-1');
     });
