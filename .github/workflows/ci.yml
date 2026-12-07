@@ -6,10 +6,38 @@ on:
   pull_request:
     branches: [ develop, main ]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   typecheck-and-test:
     name: Lint, Typecheck & Run Test Suite
     runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_USER: vulpiare_ci
+          POSTGRES_PASSWORD: vulpiare_ci_password
+          POSTGRES_DB: vulpiare_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U vulpiare_ci -d vulpiare_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql://vulpiare_ci:vulpiare_ci_password@localhost:5432/vulpiare_test?schema=dev
+      DIRECT_URL: postgresql://vulpiare_ci:vulpiare_ci_password@localhost:5432/vulpiare_test?schema=dev
+      JWT_SECRET: ci-ephemeral-jwt-secret-vulpiare-2026
+      VAPID_SUBJECT: mailto:ci@vulpiare.com
 
     steps:
       - name: Checkout repository
@@ -36,6 +64,26 @@ jobs:
         run: npx prisma generate
         working-directory: backend
 
+      - name: Generate Ephemeral VAPID Keys for CI
+        working-directory: backend
+        run: |
+          node -e '
+            const fs = require("fs");
+            const webpush = require("web-push");
+            const keys = webpush.generateVAPIDKeys();
+            console.log(`::add-mask::${keys.privateKey}`);
+            fs.appendFileSync(process.env.GITHUB_ENV, `VAPID_PUBLIC_KEY=${keys.publicKey}\n`);
+            fs.appendFileSync(process.env.GITHUB_ENV, `VAPID_PRIVATE_KEY=${keys.privateKey}\n`);
+          '
+
+      - name: Push Prisma Schema to Ephemeral Test DB
+        run: npx prisma db push --skip-generate
+        working-directory: backend
+
+      - name: Seed Ephemeral Test DB
+        run: npx ts-node prisma/seed.ts
+        working-directory: backend
+
       - name: Backend Typecheck
         run: npm run typecheck
         working-directory: backend
@@ -59,6 +107,12 @@ jobs:
       - name: Frontend Production Build
         run: npm run build
         working-directory: frontend
+
+      - name: Watchdog Script Syntax Check
+        run: |
+          if [ -f scripts/smoke-check.mjs ]; then
+            node --check scripts/smoke-check.mjs
+          fi
 
       - name: Security Audit (Backend Production Dependencies)
         run: npm audit --omit=dev --audit-level=critical
@@ -98,3 +152,11 @@ jobs:
 
       - name: Run Playwright E2E Suite
         run: npm run test:e2e
+
+      - name: Upload Playwright Failure Artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-e2e-artifacts
+          path: test-results/
+          retention-days: 7

@@ -44,49 +44,59 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
     const shift1 = 'Lunes y miércoles de 8 a 10';
     const shift2 = 'Lunes, miércoles y viernes de 17:30 a 19';
     const testDate = '2026-10-10';
+    const testDni = `85${Date.now().toString().slice(-6)}`;
 
-    // Fetch existing students list to get a valid studentId
-    const todayRes = await request(app)
-      .get('/api/attendance/today')
-      .query({ shift: shift1, date: testDate });
-
-    let targetStudentId = 'test-student-fallback';
-    if (todayRes.body.students && todayRes.body.students.length > 0) {
-      targetStudentId = todayRes.body.students[0].student.id;
-    }
-
-    // 1. Mark attendance for shift 1
-    const res1 = await request(app)
-      .post('/api/attendance')
+    const studentRes = await request(app)
+      .post('/api/admin/students')
+      .set('Authorization', superAdminAuth)
       .send({
-        studentId: targetStudentId,
-        status: 'PRESENT',
-        date: testDate,
+        firstName: 'Doble',
+        lastName: 'TurnoTest',
+        dni: testDni,
         shift: shift1,
-        isMakeup: true,
-        makeupShift: shift1,
+        status: 'ACTIVE',
       });
+    expect(studentRes.status).toBe(201);
+    const targetStudentId = studentRes.body.id;
 
-    expect(res1.status).toBe(200);
-    expect(res1.body.shift).toBe(shift1);
-    expect(res1.body.status).toBe('PRESENT');
+    try {
+      // 1. Mark attendance for shift 1
+      const res1 = await request(app)
+        .post('/api/attendance')
+        .send({
+          studentId: targetStudentId,
+          status: 'PRESENT',
+          date: testDate,
+          shift: shift1,
+          isMakeup: true,
+          makeupShift: shift1,
+        });
 
-    // 2. Mark attendance for shift 2 on the same date
-    const res2 = await request(app)
-      .post('/api/attendance')
-      .send({
-        studentId: targetStudentId,
-        status: 'ABSENT',
-        date: testDate,
-        shift: shift2,
-        isMakeup: true,
-        makeupShift: shift2,
-      });
+      expect(res1.status).toBe(200);
+      expect(res1.body.shift).toBe(shift1);
+      expect(res1.body.status).toBe('PRESENT');
 
-    expect(res2.status).toBe(200);
-    expect(res2.body.shift).toBe(shift2);
-    expect(res2.body.status).toBe('ABSENT');
-    expect(res2.body.id).not.toBe(res1.body.id); // Distinct attendance records created for distinct shifts!
+      // 2. Mark attendance for shift 2 on the same date
+      const res2 = await request(app)
+        .post('/api/attendance')
+        .send({
+          studentId: targetStudentId,
+          status: 'ABSENT',
+          date: testDate,
+          shift: shift2,
+          isMakeup: true,
+          makeupShift: shift2,
+        });
+
+      expect(res2.status).toBe(200);
+      expect(res2.body.shift).toBe(shift2);
+      expect(res2.body.status).toBe('ABSENT');
+      expect(res2.body.id).not.toBe(res1.body.id); // Distinct attendance records created for distinct shifts!
+    } finally {
+      if (targetStudentId) {
+        await request(app).delete(`/api/admin/students/${targetStudentId}`).set('Authorization', superAdminAuth);
+      }
+    }
   });
 
   it('Enforces that attendance in habitual shift is never recorded or returned as makeup', async () => {
@@ -313,14 +323,20 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
       });
     const studentId = sRes.body.id;
 
+    const recentAbsenceDate = (() => {
+      const d = new Date();
+      d.setDate(d.getDate() - 5);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    })();
+
     try {
-      // Registrar inasistencia en noviembre para que tenga derecho a recuperar
+      // Registrar inasistencia reciente (dentro de la ventana de 40 días) para habilitar recuperatorio
       await request(app)
         .post('/api/attendance')
         .send({
           studentId,
           status: 'ABSENT',
-          date: '2026-11-04',
+          date: recentAbsenceDate,
           shift: testShift,
         });
 

@@ -4,6 +4,26 @@ Memoria persistente del proyecto para seguimiento de arquitectura, decisiones y 
 
 ---
 
+## 🤖 Automatizaciones de Calidad, Disponibilidad 24/7 y Resiliencia (Rama `develop`)
+**Fecha**: 7 de Diciembre 2026
+**Hitos completados**:
+1. **Healthcheck Estricto (`backend/src/utils/health.ts`, `backend/src/index.ts`, `backend/src/__tests__/health.spec.ts`)**:
+   - `GET /api/health` valida conectividad real a Supabase con timeout de `5000ms` y `Cache-Control: no-store`.
+   - Devuelve HTTP `200` (`status: 'ok'`, latencia DB y estado Web Push) cuando está sano, y HTTP `503` (`status: 'degraded'`) ante fallos o timeouts de DB, redactando siempre credenciales/URLs.
+   - `6` pruebas unitarias y de integración añadidas en `health.spec.ts`.
+2. **Uptime Watchdog 24/7 + Smoke Test Post-Despliegue (`scripts/smoke-check.mjs`, `playwright.live.config.ts`, `e2e-live/smoke.live.spec.ts`, `.github/workflows/uptime-watchdog.yml`)**:
+   - Watchdog HTTP programado cada 2 horas (`0 */2 * * *`) con reintentos, vigilando Frontend `/`, `/manifest.json`, `/sw.js`, `/api/health`, `/api/payments/concepts`, `/api/notifications/status` y headers OWASP (mantiene activa Supabase y avisa si hay caídas, con soporte opcional para `ALERT_WEBHOOK_URL`).
+   - Smoke test automático en navegador real (Playwright solo-lectura, sin mutaciones) tras cada deploy exitoso en `Production` de Vercel y ejecutable manualmente vía `workflow_dispatch` o `npm run smoke:live`.
+3. **Blindaje Anti Pantalla Blanca (`frontend/src/components/Common/ErrorBoundary.tsx`, `frontend/src/main.tsx`, `frontend/src/__tests__/error_boundary.spec.tsx`)**:
+   - `ErrorBoundary` global con estética Vulpiare y botones de recuperación (*Recargar aplicación* y *Reiniciar sesión*).
+   - `4` pruebas unitarias añadidas (`68/68` tests de frontend pasando).
+4. **Dependabot y Endurecimiento de CI (`.github/dependabot.yml`, `.github/workflows/ci.yml`)**:
+   - Actualizaciones semanales agrupadas (root, backend, frontend y GitHub Actions) apuntando estrictamente a `develop`.
+   - CI reforzado con `permissions: contents: read`, `concurrency` (cancela corridas obsoletas), validación de sintaxis del script Watchdog y subida automática de artefactos de Playwright ante fallos.
+- **Próximos pasos**: Activar Branch Protection en `main` en GitHub exigiendo `Lint, Typecheck & Run Test Suite` y `E2E Browser Tests (Playwright)`, y validar en Preview antes de autorizar pase a `main`.
+
+---
+
 ## 🛡️ Seguridad JWT + Suite E2E Playwright + Rendimiento k6 + Mejoras UX Mobile
 **Fecha**: 5–6 de Diciembre 2026
 **Hitos completados**:

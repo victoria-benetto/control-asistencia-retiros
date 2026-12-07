@@ -14,8 +14,22 @@ describe('Prisma DATABASE_URL Sanitizer Tests (Regression for Bug 3db28a3)', () 
     expect(sanitized).toBe(correctUrl);
   });
 
-  it('should handle undefined or empty URL gracefully with default fallback', () => {
-    expect(sanitizeDatabaseUrl('')).toContain('taxecszkxqwtnxiglwbu');
-    expect(sanitizeDatabaseUrl(undefined as any)).toContain('taxecszkxqwtnxiglwbu');
+  it('should handle undefined or empty URL gracefully with env fallback', () => {
+    const prevDbUrl = process.env.DATABASE_URL;
+    try {
+      process.env.DATABASE_URL = 'postgresql://postgres:Password123@aws-0-sa-east-1.pooler.supabase.com:6543/postgres?pgbouncer=true';
+      expect(sanitizeDatabaseUrl('')).toContain('taxecszkxqwtnxiglwbu');
+      expect(sanitizeDatabaseUrl(undefined as any)).toContain('taxecszkxqwtnxiglwbu');
+
+      process.env.DATABASE_URL = '';
+      expect(sanitizeDatabaseUrl('')).toBe('');
+      expect(sanitizeDatabaseUrl(undefined as any)).toBe('');
+    } finally {
+      if (prevDbUrl === undefined) {
+        delete process.env.DATABASE_URL;
+      } else {
+        process.env.DATABASE_URL = prevDbUrl;
+      }
+    }
   });
 });

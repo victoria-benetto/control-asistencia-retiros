@@ -13,6 +13,7 @@ import paymentRoutes from './routes/payment.routes';
 import expenseRoutes from './routes/expense.routes';
 import notificationRoutes from './routes/notification.routes';
 import { securityHeaders } from './utils/auth';
+import { evaluateHealth } from './utils/health';
 
 dotenv.config();
 dotenv.config({ path: path.resolve(__dirname, '../.env') });
@@ -48,25 +49,11 @@ app.use('/api/payments', paymentRoutes);
 app.use('/api/expenses', expenseRoutes);
 app.use('/api/notifications', notificationRoutes);
 
-// Endpoint de estado / salud y prueba de base de datos
+// Endpoint de estado / salud y prueba real de base de datos
 app.get('/api/health', async (_req, res) => {
-  try {
-    const { prisma } = require('./utils/prisma');
-    const victoria = await prisma.adminUser.findUnique({ where: { dni: '44122509' } });
-    res.json({
-      status: 'ok',
-      service: 'VULPIARE Asistencia API',
-      database: victoria ? 'Conectado a Supabase (Victoria OK)' : 'Fallback activo',
-      time: new Date().toISOString(),
-    });
-  } catch (err: any) {
-    res.json({
-      status: 'ok',
-      service: 'VULPIARE Asistencia API',
-      database_warning: err?.message || String(err),
-      time: new Date().toISOString(),
-    });
-  }
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  const result = await evaluateHealth();
+  res.status(result.httpStatus).json(result.body);
 });
 
 // Manejador global de errores sin exponer stack traces en producción

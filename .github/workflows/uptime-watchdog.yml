@@ -1,0 +1,122 @@
+name: Uptime Watchdog & Post-Deploy Smoke Test
+
+on:
+  schedule:
+    # Cada 2 horas (12 veces/día): vigila disponibilidad 24/7 y evita pausas por inactividad en Supabase
+    - cron: '0 */2 * * *'
+  deployment_status:
+  workflow_dispatch:
+    inputs:
+      target_url:
+        description: 'URL objetivo a verificar'
+        required: true
+        default: 'https://vulpiareasistencias.vercel.app'
+        type: string
+      run_browser_smoke:
+        description: 'Ejecutar además smoke test en navegador real (Playwright)'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: uptime-watchdog-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  http-watchdog:
+    name: HTTP Watchdog (Frontend, API, DB & Web Push)
+    runs-on: ubuntu-latest
+    if: >-
+      github.event_name != 'deployment_status' ||
+      (github.event.deployment_status.state == 'success' &&
+       github.event.deployment.environment == 'Production')
+
+    outputs:
+      target_url: ${{ steps.resolve-url.outputs.url }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Resolver URL objetivo
+        id: resolve-url
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            URL="${{ inputs.target_url }}"
+          elif [ "${{ github.event_name }}" = "deployment_status" ] && [ -n "${{ github.event.deployment_status.environment_url }}" ]; then
+            URL="${{ github.event.deployment_status.environment_url }}"
+          else
+            URL="https://vulpiareasistencias.vercel.app"
+          fi
+          echo "url=${URL%/}" >> "$GITHUB_OUTPUT"
+          echo "Target URL: ${URL%/}"
+
+      - name: Ejecutar verificaciones HTTP y de salud
+        env:
+          TARGET_URL: ${{ steps.resolve-url.outputs.url }}
+        run: node scripts/smoke-check.mjs "$TARGET_URL"
+
+      - name: Notificar caída a webhook opcional (Discord/Slack)
+        if: failure() && env.ALERT_WEBHOOK_URL != ''
+        env:
+          ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
+          TARGET_URL: ${{ steps.resolve-url.outputs.url }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          node -e '
+            const payload = {
+              content: `🚨 **VULPIARE Watchdog ALERTA**: Falló el chequeo de salud en ${process.env.TARGET_URL}\nVer detalle: ${process.env.RUN_URL}`,
+              text: `🚨 VULPIARE Watchdog ALERTA: Falló el chequeo de salud en ${process.env.TARGET_URL} — ${process.env.RUN_URL}`
+            };
+            fetch(process.env.ALERT_WEBHOOK_URL, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify(payload)
+            }).then((r) => {
+              if (!r.ok) throw new Error(`Webhook HTTP ${r.status}`);
+              console.log("Alerta enviada correctamente.");
+            }).catch((e) => {
+              console.error("No se pudo enviar alerta al webhook:", e.message);
+            });
+          '
+
+  browser-smoke:
+    name: Post-Deploy Browser Smoke Test (Playwright)
+    runs-on: ubuntu-latest
+    needs: http-watchdog
+    if: >-
+      (github.event_name == 'deployment_status' &&
+       github.event.deployment_status.state == 'success' &&
+       github.event.deployment.environment == 'Production') ||
+      (github.event_name == 'workflow_dispatch' && inputs.run_browser_smoke == true)
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+          cache-dependency-path: package-lock.json
+
+      - name: Install Root Dependencies (Playwright)
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Live Read-Only Browser Smoke Test
+        env:
+          LIVE_BASE_URL: ${{ needs.http-watchdog.outputs.target_url }}
+        run: npx playwright test --config=playwright.live.config.ts
