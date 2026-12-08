@@ -14,6 +14,7 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
   it('GET /api/attendance/today returns students list for shift and date', async () => {
     const res = await request(app)
       .get('/api/attendance/today')
+      .set('Authorization', superAdminAuth)
       .query({ shift: 'Lunes y miércoles de 8 a 10', date: '2026-10-05' });
 
     expect(res.status).toBe(200);
@@ -25,6 +26,7 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
   it('POST /api/attendance requires studentId and valid status PRESENT/ABSENT', async () => {
     const resInvalid = await request(app)
       .post('/api/attendance')
+      .set('Authorization', superAdminAuth)
       .send({ studentId: 'invalid', status: 'INVALID_STATUS' });
 
     expect(resInvalid.status).toBe(400);
@@ -34,6 +36,7 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
   it('GET /api/attendance/history returns historical attendance records', async () => {
     const res = await request(app)
       .get('/api/attendance/history')
+      .set('Authorization', superAdminAuth)
       .query({ shift: 'Lunes y miércoles de 8 a 10' });
 
     expect(res.status).toBe(200);
@@ -63,6 +66,7 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
       // 1. Mark attendance for shift 1
       const res1 = await request(app)
         .post('/api/attendance')
+        .set('Authorization', superAdminAuth)
         .send({
           studentId: targetStudentId,
           status: 'PRESENT',
@@ -79,6 +83,7 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
       // 2. Mark attendance for shift 2 on the same date
       const res2 = await request(app)
         .post('/api/attendance')
+        .set('Authorization', superAdminAuth)
         .send({
           studentId: targetStudentId,
           status: 'ABSENT',
@@ -121,6 +126,7 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
       // Mark attendance in HER OWN habitual shift, but passing isMakeup: true
       const attRes = await request(app)
         .post('/api/attendance')
+        .set('Authorization', superAdminAuth)
         .send({
           studentId,
           status: 'ABSENT',
@@ -137,6 +143,7 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
       // Verify GET /today in testShift returns isMakeup: false
       const todayRes = await request(app)
         .get('/api/attendance/today')
+        .set('Authorization', superAdminAuth)
         .query({ shift: testShift, date: testDate });
 
       const studentInToday = todayRes.body.students.find((s: any) => s.student.id === studentId);
@@ -182,6 +189,7 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
     try {
       const todayRes = await request(app)
         .get('/api/attendance/today')
+        .set('Authorization', superAdminAuth)
         .query({ shift: testShift });
 
       const studentIds = todayRes.body.students.map((s: any) => s.student.id);
@@ -218,6 +226,7 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
       // 1. Crear asistencia
       const attRes = await request(app)
         .post('/api/attendance')
+        .set('Authorization', superAdminAuth)
         .send({
           studentId,
           status: 'PRESENT',
@@ -228,18 +237,24 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
       const recordId = attRes.body.id;
 
       // 2. Consultar historial de la alumna
-      const historyRes = await request(app).get(`/api/attendance/student/${studentId}`);
+      const historyRes = await request(app)
+        .get(`/api/attendance/student/${studentId}`)
+        .set('Authorization', superAdminAuth);
       expect(historyRes.status).toBe(200);
       expect(Array.isArray(historyRes.body)).toBe(true);
       expect(historyRes.body.some((r: any) => r.id === recordId && r.date === testDate)).toBe(true);
 
       // 3. Eliminar asistencia errónea
-      const delRes = await request(app).delete(`/api/attendance/${recordId}`);
+      const delRes = await request(app)
+        .delete(`/api/attendance/${recordId}`)
+        .set('Authorization', superAdminAuth);
       expect(delRes.status).toBe(200);
       expect(delRes.body.success).toBe(true);
 
       // 4. Verificar que ya no figura en el historial
-      const updatedHistoryRes = await request(app).get(`/api/attendance/student/${studentId}`);
+      const updatedHistoryRes = await request(app)
+        .get(`/api/attendance/student/${studentId}`)
+        .set('Authorization', superAdminAuth);
       expect(updatedHistoryRes.body.some((r: any) => r.id === recordId)).toBe(false);
     } finally {
       if (studentId) {
@@ -269,6 +284,7 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
       // 2. Mark attendance as PRESENT
       const attRes = await request(app)
         .post('/api/attendance')
+        .set('Authorization', superAdminAuth)
         .send({
           studentId,
           status: 'PRESENT',
@@ -281,6 +297,7 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
       // 3. Record pickup with newAuthorizedPerson
       const pickupRes = await request(app)
         .post('/api/pickups')
+        .set('Authorization', superAdminAuth)
         .send({
           attendanceId,
           newAuthorizedPerson: {
@@ -331,8 +348,16 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
 
     try {
       // Registrar inasistencia reciente (dentro de la ventana de 40 días) para habilitar recuperatorio
+      const parentAuth = `Bearer ${signAuthToken({
+        sub: studentId,
+        role: 'PARENT',
+        dni: testDni,
+        studentId,
+      })}`;
+
       await request(app)
         .post('/api/attendance')
+        .set('Authorization', superAdminAuth)
         .send({
           studentId,
           status: 'ABSENT',
@@ -343,6 +368,7 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
       // 2. Request a makeup class
       const makeupRes = await request(app)
         .post('/api/attendance/makeup-request')
+        .set('Authorization', parentAuth)
         .send({
           studentId,
           date: testDate,
@@ -360,6 +386,7 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
       // 3. Prohibido agendar un segundo recuperatorio si ya tiene uno pendiente
       const secondMakeupRes = await request(app)
         .post('/api/attendance/makeup-request')
+        .set('Authorization', parentAuth)
         .send({
           studentId,
           date: '2026-10-16',
@@ -370,13 +397,15 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
 
       // 4. Cancelar / borrar recuperatorio pendiente si se equivocó
       const cancelRes = await request(app)
-        .delete(`/api/attendance/makeup-request/${makeupRes.body.id}`);
+        .delete(`/api/attendance/makeup-request/${makeupRes.body.id}`)
+        .set('Authorization', parentAuth);
       expect(cancelRes.status).toBe(200);
       expect(cancelRes.body.success).toBe(true);
 
       // 5. Tras cancelar, ahora sí puede volver a agendar en otra fecha
       const retryMakeupRes = await request(app)
         .post('/api/attendance/makeup-request')
+        .set('Authorization', parentAuth)
         .send({
           studentId,
           date: '2026-12-17',
@@ -415,8 +444,16 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
 
     try {
       // 1. Ausencia vieja de hace 45 días -> NO debe habilitar recuperatorio
+      const parentAuth = `Bearer ${signAuthToken({
+        sub: studentId,
+        role: 'PARENT',
+        dni: testDni,
+        studentId,
+      })}`;
+
       await request(app)
         .post('/api/attendance')
+        .set('Authorization', superAdminAuth)
         .send({
           studentId,
           status: 'ABSENT',
@@ -426,6 +463,7 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
 
       const oldRes = await request(app)
         .post('/api/attendance/makeup-request')
+        .set('Authorization', parentAuth)
         .send({
           studentId,
           date: '2026-12-10',
@@ -437,6 +475,7 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
       // 2. Ausencia reciente de hace 20 días -> SÍ habilita recuperatorio
       await request(app)
         .post('/api/attendance')
+        .set('Authorization', superAdminAuth)
         .send({
           studentId,
           status: 'ABSENT',
@@ -446,6 +485,7 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
 
       const okRes = await request(app)
         .post('/api/attendance/makeup-request')
+        .set('Authorization', parentAuth)
         .send({
           studentId,
           date: '2026-12-10',
@@ -493,6 +533,7 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
       // Alumna de 16:45 a 18 no puede solicitar recuperatorio
       const originRes = await request(app)
         .post('/api/attendance/makeup-request')
+        .set('Authorization', superAdminAuth)
         .send({
           studentId: id1645,
           date: '2026-11-12',
@@ -504,6 +545,7 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
       // Alumna de otro turno no puede elegir 16:45 a 18 como destino
       const destRes = await request(app)
         .post('/api/attendance/makeup-request')
+        .set('Authorization', superAdminAuth)
         .send({
           studentId: idOther,
           date: '2026-11-13',
@@ -566,6 +608,7 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
     try {
       const todayRes = await request(app)
         .get('/api/attendance/today')
+        .set('Authorization', superAdminAuth)
         .query({ shift: targetShift, date: saturdayDate });
 
       expect(todayRes.status).toBe(200);

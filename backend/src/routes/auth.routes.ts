@@ -1,6 +1,15 @@
 import { Router, Request, Response } from 'express';
 import { prisma } from '../utils/prisma';
-import { signAuthToken, safeStringEqual } from '../utils/auth';
+import {
+  signAuthToken,
+  safeStringEqual,
+  verifyPassword,
+  hashPassword,
+  isPasswordHashed,
+  loginRateLimiter,
+  recordFailedLoginAttempt,
+  clearFailedLoginAttempts,
+} from '../utils/auth';
 
 const router = Router();
 
@@ -30,7 +39,7 @@ const router = Router();
  *       200:
  *         description: Login exitoso o requerimiento de contraseña/rol.
  */
-router.post('/login', async (req: Request, res: Response) => {
+router.post('/login', loginRateLimiter, async (req: Request, res: Response) => {
   const { dni, password, roleChoice } = req.body;
   if (!dni || typeof dni !== 'string') {
     return res.status(400).json({ error: 'El DNI es requerido.' });
@@ -88,16 +97,31 @@ router.post('/login', async (req: Request, res: Response) => {
       const superAdminPass = process.env.SUPER_ADMIN_PASSWORD || 'Vulpiare2026!';
       const defaultTeacherPass = process.env.DEFAULT_TEACHER_PASSWORD || '123456';
 
-      // Validación de contraseña en tiempo constante
+      // Validación de contraseña en tiempo constante (soporta hash scrypt$ y legacy texto plano)
       const expectedPassword = adminUser.password
         ? adminUser.password
         : (adminUser.role === 'SUPER_ADMIN' || adminUser.dni === '44122509')
           ? superAdminPass
           : defaultTeacherPass;
-      const validPassword = safeStringEqual(cleanPassword, expectedPassword);
+      const validPassword = verifyPassword(cleanPassword, expectedPassword);
 
       if (!validPassword) {
+        recordFailedLoginAttempt(req);
         return res.status(401).json({ error: 'Contraseña incorrecta. Por favor verifique e intente nuevamente.' });
+      }
+
+      clearFailedLoginAttempts(req);
+
+      // Migración transparente: si la contraseña en DB aún estaba en texto plano, actualizarla a hash scrypt
+      if (!isPasswordHashed(adminUser.password)) {
+        try {
+          await prisma.adminUser.update({
+            where: { id: adminUser.id },
+            data: { password: hashPassword(cleanPassword) },
+          });
+        } catch {
+          // No interrumpir el login si ocurre un error transitorio al migrar el hash
+        }
       }
 
       let permissionsParsed = {};
@@ -131,6 +155,7 @@ router.post('/login', async (req: Request, res: Response) => {
 
     // 👧 CASO 2: Ingreso como ALUMNA (Portal de Padres)
     if (student && (roleChoice === 'STUDENT' || !adminUser)) {
+      clearFailedLoginAttempts(req);
       const token = signAuthToken({
         sub: student.id,
         role: 'PARENT',
@@ -171,8 +196,10 @@ router.post('/login', async (req: Request, res: Response) => {
     }
     const superAdminPass = process.env.SUPER_ADMIN_PASSWORD || 'Vulpiare2026!';
     if (!safeStringEqual(password.trim(), superAdminPass)) {
+      recordFailedLoginAttempt(req);
       return res.status(401).json({ error: 'Contraseña incorrecta.' });
     }
+    clearFailedLoginAttempts(req);
     const token = signAuthToken({
       sub: 'super-admin-victoria-44122509',
       role: 'SUPER_ADMIN',
@@ -198,8 +225,10 @@ router.post('/login', async (req: Request, res: Response) => {
     }
     const defaultTeacherPass = process.env.DEFAULT_TEACHER_PASSWORD || '123456';
     if (!safeStringEqual(password.trim(), defaultTeacherPass)) {
+      recordFailedLoginAttempt(req);
       return res.status(401).json({ error: 'Contraseña incorrecta.' });
     }
+    clearFailedLoginAttempts(req);
     const token = signAuthToken({
       sub: 'admin-maria-43213538',
       role: 'ADMIN',
@@ -219,6 +248,7 @@ router.post('/login', async (req: Request, res: Response) => {
     });
   }
 
+  recordFailedLoginAttempt(req);
   return res.status(404).json({ error: 'No se encontró ninguna alumna o docente registrada con este DNI. Recordá que los tutores deben ingresar únicamente con el DNI de la alumna.' });
 });
 

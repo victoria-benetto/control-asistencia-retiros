@@ -1,6 +1,12 @@
 import { Router, Request, Response } from 'express';
 import { prisma } from '../utils/prisma';
-import { requireSuperAdmin } from '../utils/auth';
+import {
+  AuthenticatedRequest,
+  requireAuth,
+  requireSuperAdmin,
+  canAccessStudent,
+  safeStringEqual,
+} from '../utils/auth';
 import { getVapidPublicKey, getWebPushStatus, sendPushToStudent } from '../utils/webPush';
 import { runPaymentRemindersCron, getArgentinaDate } from '../utils/paymentReminderCron';
 
@@ -103,12 +109,16 @@ router.get('/vapid-public-key', (_req: Request, res: Response) => {
  *     summary: Registra o actualiza la suscripción Web Push de un dispositivo de una alumna
  *     tags: [Notifications]
  */
-router.post('/subscribe', async (req: Request, res: Response) => {
+router.post('/subscribe', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { studentId, subscription, userAgent } = req.body;
 
     if (!studentId || typeof studentId !== 'string') {
       return res.status(400).json({ error: 'studentId es obligatorio' });
+    }
+
+    if (!canAccessStudent(req.auth, studentId)) {
+      return res.status(403).json({ error: 'Acceso denegado. No tenés permiso para suscribir notificaciones de esta alumna.' });
     }
 
     if (!subscription || !subscription.endpoint || !subscription.keys || !subscription.keys.p256dh || !subscription.keys.auth) {
@@ -168,7 +178,7 @@ router.post('/subscribe', async (req: Request, res: Response) => {
  *     summary: Elimina una suscripción Web Push por su endpoint
  *     tags: [Notifications]
  */
-router.post('/unsubscribe', async (req: Request, res: Response) => {
+router.post('/unsubscribe', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { endpoint } = req.body;
 
@@ -176,8 +186,13 @@ router.post('/unsubscribe', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'endpoint es obligatorio' });
     }
 
+    const whereCondition: any = { endpoint };
+    if (req.auth?.role === 'PARENT') {
+      whereCondition.studentId = req.auth.studentId || req.auth.sub;
+    }
+
     await prisma.pushSubscription.deleteMany({
-      where: { endpoint },
+      where: whereCondition,
     });
 
     return res.json({
@@ -198,14 +213,14 @@ router.post('/unsubscribe', async (req: Request, res: Response) => {
  * Soporta Header Authorization: Bearer <CRON_SECRET> o Header x-cron-secret.
  */
 function verifyCronAuth(req: Request): boolean {
-  const secret = process.env.CRON_SECRET;
-  if (!secret) return true; // Si no hay secreto configurado (entorno local dev), se permite
+  const secret = (process.env.CRON_SECRET || '').trim();
+  if (!secret) return true; // Si no hay secreto configurado, mantener compatibilidad con cron existente
 
-  const authHeader = req.headers.authorization;
-  const xSecret = req.headers['x-cron-secret'];
+  const authHeader = typeof req.headers.authorization === 'string' ? req.headers.authorization.trim() : '';
+  const xSecret = typeof req.headers['x-cron-secret'] === 'string' ? req.headers['x-cron-secret'].trim() : '';
 
-  if (authHeader && authHeader === `Bearer ${secret}`) return true;
-  if (xSecret && xSecret === secret) return true;
+  if (authHeader && safeStringEqual(authHeader, `Bearer ${secret}`)) return true;
+  if (xSecret && safeStringEqual(xSecret, secret)) return true;
 
   return false;
 }

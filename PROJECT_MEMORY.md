@@ -4,6 +4,30 @@ Memoria persistente del proyecto para seguimiento de arquitectura, decisiones y 
 
 ---
 
+## 🔒 Blindaje Integral Anti-Manipulación por Consola, RBAC/IDOR, Scrypt, Rate Limiting y CORS (Rama `develop`)
+**Fecha**: 8 de Diciembre 2026
+**Hitos completados**:
+1. **Cierre Total de Rutas Abiertas & Anti-IDOR (`backend/src/routes/student.routes.ts`, `attendance.routes.ts`, `pickup.routes.ts`, `payment.routes.ts`, `notification.routes.ts`)**:
+   - Lectura y escritura docente protegidas con `requireAdminOrSuperAdmin`: `GET /api/students`, `GET/POST/DELETE /api/attendance*` (today, history, teachers, assistants, mark/delete), `GET/POST /api/pickups*`.
+   - Rutas de portal familiar protegidas con `requireAuth` + validación de propiedad `canAccessStudent` (anti-IDOR): `GET /api/students/:id`, `POST /api/students/:id/terms`, `GET /api/payments` (`SUPER_ADMIN` total, `PARENT` restringido estrictamente a su propio `studentId`, `ADMIN` docente bloqueado con `403`), `GET /api/attendance/student/:studentId`, `POST/DELETE /api/attendance/makeup-request`, `POST /api/notifications/subscribe` y `unsubscribe`.
+   - Rutas públicas estrictamente limitadas a endpoints sin PII requeridos por login/Watchdog/PWA (`/api/health`, `/api/auth/login`, `/api/payments/concepts`, `/api/students/shifts`, `/api/notifications/status`, `/api/notifications/vapid-public-key`).
+2. **Cifrado de Contraseñas con Migración Transparente (`backend/src/utils/auth.ts`, `auth.routes.ts`, `admin.routes.ts`, `AdminManagement.tsx`)**:
+   - Hashing con `crypto.scryptSync` + salt aleatorio de 16 bytes (cero dependencias externas) al crear/editar docentes y migración automática al iniciar sesión si la clave en DB estaba en texto plano legacy (compatibilidad 100% sin bloqueos al desplegar en `main`).
+   - Eliminación total del campo `password` en las respuestas de `GET/POST/PUT /api/admin/teachers` y adaptación de `AdminManagement.tsx` (muestra `"Clave cifrada"` y hace opcional el cambio de clave al editar permisos/nombre).
+3. **Rate Limiting, CORS Restringido, Cron Constant-Time y RLS (`backend/src/utils/auth.ts`, `backend/src/index.ts`, `notification.routes.ts`, `backend/prisma/apply_rls.ts`)**:
+   - `loginRateLimiter` en `/api/auth/login` (HTTP `429` + `Retry-After` tras 15 intentos fallidos en 15 minutos por IP).
+   - CORS restringido a mismo host (Producción + todos los Previews de Vercel), `https://vulpiareasistencias.vercel.app`, `ALLOWED_ORIGINS` opcional y `localhost` solo fuera de producción.
+   - Comparación `safeStringEqual` en `verifyCronAuth` y cobertura completa de las 10 tablas en `backend/prisma/apply_rls.ts`.
+4. **Compatibilidad Zero-Breakage en Frontend (`frontend/src/services/api.ts`, `frontend/src/App.tsx`)**:
+   - Todas las llamadas autenticadas envían `Authorization: Bearer <token>`.
+   - Auto-limpieza de sesiones `PARENT` anteriores a JWT en `localStorage` y manejo automático de HTTP `401` mediante evento `vulpiare:session-expired` para redirigir limpiamente al login sin pantallas rotas.
+5. **Verificación de Calidad**:
+   - **Backend**: `66/66` tests pasando (`8/8` suites, incluyendo `19/19` en `security.spec.ts`: 401 anónimo en todas las rutas, 403 RBAC/IDOR, scrypt, HTTP 429 rate-limit, CORS y SQLi) + `tsc --noEmit` con 0 errores.
+   - **Frontend**: `68/68` tests pasando (`6/6` suites) + `tsc && vite build` con 0 errores.
+- **Próximos pasos**: Validar en Vercel Preview (`develop`) y aguardar aprobación explícita para pasar a `main`.
+
+---
+
 ## 🤖 Automatizaciones de Calidad, Disponibilidad 24/7 y Resiliencia (Rama `develop`)
 **Fecha**: 7 de Diciembre 2026
 **Hitos completados**:

@@ -1,6 +1,7 @@
-import { Router, Request, Response } from 'express';
+import { Router, Response } from 'express';
 import { prisma } from '../utils/prisma';
 import { getTodayDateString } from '../utils/date';
+import { AuthenticatedRequest, requireAdminOrSuperAdmin } from '../utils/auth';
 
 const router = Router();
 
@@ -23,7 +24,7 @@ const router = Router();
  *       200:
  *         description: Lista de alumnas presentes con sus autorizados y retiros registrados.
  */
-router.get('/today', async (req: Request, res: Response) => {
+router.get('/today', requireAdminOrSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
   const selectedDate = (req.query.date as string) || getTodayDateString();
   const { shift } = req.query;
 
@@ -97,7 +98,7 @@ router.get('/today', async (req: Request, res: Response) => {
  *       201:
  *         description: Retiro registrado exitosamente.
  */
-router.post('/', async (req: Request, res: Response) => {
+router.post('/', requireAdminOrSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { attendanceId, authorizedPersonId, recordedByAdminId, notes, newAuthorizedPerson } = req.body;
 

@@ -24,7 +24,50 @@ const PORT = process.env.PORT || 3001;
 // Middlewares y cabeceras de seguridad HTTP
 app.disable('x-powered-by');
 app.use(securityHeaders);
-app.use(cors());
+
+const STATIC_ALLOWED_ORIGINS = new Set<string>([
+  'https://vulpiareasistencias.vercel.app',
+  ...(process.env.ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean),
+]);
+
+app.use(
+  cors((req, callback) => {
+    const origin = req.headers.origin;
+    // Peticiones same-origin sin header Origin, PWA, Watchdog o Cron
+    if (!origin) {
+      return callback(null, { origin: true });
+    }
+
+    try {
+      const originUrl = new URL(origin);
+      const reqHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+
+      // Permitir mismo host (soporta Producción y todos los Previews de Vercel automáticamente)
+      if (reqHost && originUrl.host === reqHost) {
+        return callback(null, { origin: true });
+      }
+
+      if (STATIC_ALLOWED_ORIGINS.has(originUrl.origin)) {
+        return callback(null, { origin: true });
+      }
+
+      // En desarrollo y tests locales permitir localhost / 127.0.0.1
+      if (
+        process.env.NODE_ENV !== 'production' &&
+        (originUrl.hostname === 'localhost' || originUrl.hostname === '127.0.0.1')
+      ) {
+        return callback(null, { origin: true });
+      }
+    } catch {
+      // Origin malformado -> rechazar
+    }
+
+    return callback(null, { origin: false });
+  })
+);
 app.use(express.json({ limit: '10mb' }));
 
 // Documentación Swagger API (Solo para entorno local para prevenir colapsos de assets en Vercel)

@@ -26,11 +26,6 @@ export const AdminManagement: React.FC<AdminManagementProps> = ({ user }) => {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingTeacher, setEditingTeacher] = useState<AdminUser | null>(null);
   const [showModalPassword, setShowModalPassword] = useState(false);
-  const [visiblePasswords, setVisiblePasswords] = useState<Record<string, boolean>>({});
-
-  const togglePasswordVisibility = (id: string) => {
-    setVisiblePasswords((prev) => ({ ...prev, [id]: !prev[id] }));
-  };
 
   // Modales estilizados de confirmación y toast Vulpiare
   const [confirmModal, setConfirmModal] = useState<{
@@ -89,7 +84,7 @@ export const AdminManagement: React.FC<AdminManagementProps> = ({ user }) => {
     setEditingTeacher(t);
     setFullName(t.fullName);
     setDni(t.dni);
-    setPassword(t.password || '');
+    setPassword('');
     setShowModalPassword(false);
     const perms = t.permissions || {};
     setCanAttendance(perms.canAttendance !== false);
@@ -113,11 +108,14 @@ export const AdminManagement: React.FC<AdminManagementProps> = ({ user }) => {
 
     try {
       if (editingTeacher) {
-        await updateTeacher(user.dni, editingTeacher.id, {
+        const updatePayload: { fullName: string; password?: string; permissions: typeof permissionsObj } = {
           fullName,
-          password: password.trim(),
           permissions: permissionsObj,
-        });
+        };
+        if (password.trim()) {
+          updatePayload.password = password.trim();
+        }
+        await updateTeacher(user.dni, editingTeacher.id, updatePayload);
       } else {
         await createTeacher(user.dni, {
           fullName,
@@ -186,7 +184,6 @@ export const AdminManagement: React.FC<AdminManagementProps> = ({ user }) => {
           {teachers.map((t) => {
             const isSelfSuperAdmin = t.dni === '44122509';
             const perms = t.permissions || {};
-            const isPasswordVisible = !!visiblePasswords[t.id];
 
             return (
               <div key={t.id} className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/80 transition-colors">
@@ -205,19 +202,9 @@ export const AdminManagement: React.FC<AdminManagementProps> = ({ user }) => {
                   <div className="flex items-center gap-2 text-xs text-slate-500 font-medium">
                     <span>DNI: <strong className="font-mono text-slate-700">{t.dni}</strong></span>
                     <span className="text-slate-300">|</span>
-                    <span className="flex items-center gap-1">
-                      <span>Clave:</span>
-                      <strong className="font-mono text-slate-700">
-                        {isPasswordVisible ? (t.password || '123456') : '••••••••'}
-                      </strong>
-                      <button
-                        type="button"
-                        onClick={() => togglePasswordVisibility(t.id)}
-                        className="p-1 hover:bg-slate-200 rounded-lg text-slate-500 hover:text-purple-700 transition-colors"
-                        title={isPasswordVisible ? 'Ocultar contraseña' : 'Ver contraseña'}
-                      >
-                        {isPasswordVisible ? <EyeOff className="w-3.5 h-3.5 text-purple-600" /> : <Eye className="w-3.5 h-3.5" />}
-                      </button>
+                    <span className="flex items-center gap-1 text-emerald-700 font-semibold">
+                      <Lock className="w-3 h-3" />
+                      <span>Clave cifrada</span>
                     </span>
                   </div>
 
@@ -322,9 +309,9 @@ export const AdminManagement: React.FC<AdminManagementProps> = ({ user }) => {
                     type={showModalPassword ? 'text' : 'password'}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Ej: 123456"
+                    placeholder={editingTeacher ? 'Dejar vacío para mantener la clave actual' : 'Ej: 123456'}
                     className="w-full px-3.5 py-3 pr-10 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-purple-600 min-h-[44px]"
-                    required
+                    required={!editingTeacher}
                   />
                   <button
                     type="button"

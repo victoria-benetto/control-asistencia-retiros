@@ -1,5 +1,11 @@
 import { Router, Request, Response } from 'express';
 import { prisma } from '../utils/prisma';
+import {
+  AuthenticatedRequest,
+  requireAuth,
+  requireAdminOrSuperAdmin,
+  canAccessStudent,
+} from '../utils/auth';
 
 const router = Router();
 
@@ -25,7 +31,7 @@ export const OFFICIAL_SHIFTS = [
  *       200:
  *         description: Lista de alumnas.
  */
-router.get('/', async (req: Request, res: Response) => {
+router.get('/', requireAdminOrSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { shift, status } = req.query;
     const whereCondition: any = {};
@@ -103,9 +109,12 @@ router.get('/shifts', async (_req: Request, res: Response) => {
  *       200:
  *         description: Datos completos de la alumna.
  */
-router.get('/:id', async (req: Request, res: Response) => {
+router.get('/:id', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { id } = req.params;
+    if (!canAccessStudent(req.auth, id)) {
+      return res.status(403).json({ error: 'Acceso denegado. No tenés permiso para consultar los datos de esta alumna.' });
+    }
     const student = await prisma.student.findUnique({
       where: { id },
       include: {
@@ -156,9 +165,12 @@ router.get('/:id', async (req: Request, res: Response) => {
  *       200:
  *         description: Aceptación registrada con éxito.
  */
-router.post('/:id/terms', async (req: Request, res: Response) => {
+router.post('/:id/terms', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { id } = req.params;
+    if (!canAccessStudent(req.auth, id)) {
+      return res.status(403).json({ error: 'Acceso denegado. No tenés permiso para aceptar términos por esta alumna.' });
+    }
     const { version } = req.body || {};
     const student = await prisma.student.findUnique({ where: { id } });
     if (!student) {

@@ -3,6 +3,14 @@ import request from 'supertest';
 import app from '../index';
 import { prisma } from '../utils/prisma';
 import { normalizeVapidSubject } from '../utils/webPush';
+import { signAuthToken } from '../utils/auth';
+
+const superAdminAuth = `Bearer ${signAuthToken({
+  sub: 'super-admin-victoria-44122509',
+  role: 'SUPER_ADMIN',
+  dni: '44122509',
+  fullName: 'Victoria',
+})}`;
 
 describe('Web Push Notifications API Tests', () => {
   const testEndpoint = 'https://fcm.googleapis.com/fcm/send/test-sub-token-' + Date.now();
@@ -28,31 +36,40 @@ describe('Web Push Notifications API Tests', () => {
 
   it('POST /api/notifications/subscribe rejects requests with missing or invalid fields', async () => {
     // Missing studentId
-    const res1 = await request(app).post('/api/notifications/subscribe').send({
-      subscription: {
-        endpoint: 'https://test.com',
-        keys: { p256dh: 'abc', auth: '123' },
-      },
-    });
+    const res1 = await request(app)
+      .post('/api/notifications/subscribe')
+      .set('Authorization', superAdminAuth)
+      .send({
+        subscription: {
+          endpoint: 'https://test.com',
+          keys: { p256dh: 'abc', auth: '123' },
+        },
+      });
     expect(res1.status).toBe(400);
 
     // Missing keys
-    const res2 = await request(app).post('/api/notifications/subscribe').send({
-      studentId: 'some-id',
-      subscription: {
-        endpoint: 'https://test.com',
-      },
-    });
+    const res2 = await request(app)
+      .post('/api/notifications/subscribe')
+      .set('Authorization', superAdminAuth)
+      .send({
+        studentId: 'some-id',
+        subscription: {
+          endpoint: 'https://test.com',
+        },
+      });
     expect(res2.status).toBe(400);
 
     // Non-existent student
-    const res3 = await request(app).post('/api/notifications/subscribe').send({
-      studentId: 'non-existent-uuid-9999',
-      subscription: {
-        endpoint: 'https://test.com',
-        keys: { p256dh: 'abc', auth: '123' },
-      },
-    });
+    const res3 = await request(app)
+      .post('/api/notifications/subscribe')
+      .set('Authorization', superAdminAuth)
+      .send({
+        studentId: 'non-existent-uuid-9999',
+        subscription: {
+          endpoint: 'https://test.com',
+          keys: { p256dh: 'abc', auth: '123' },
+        },
+      });
     expect(res3.status).toBe(404);
   });
 
@@ -62,8 +79,16 @@ describe('Web Push Notifications API Tests', () => {
     expect(student).toBeDefined();
     testStudentId = student!.id;
 
+    const parentAuth = `Bearer ${signAuthToken({
+      sub: testStudentId,
+      role: 'PARENT',
+      dni: student!.dni,
+      studentId: testStudentId,
+    })}`;
+
     const res = await request(app)
       .post('/api/notifications/subscribe')
+      .set('Authorization', parentAuth)
       .send({
         studentId: testStudentId,
         subscription: {
@@ -90,6 +115,7 @@ describe('Web Push Notifications API Tests', () => {
     // Test upsert: re-subscribing same endpoint updates cleanly
     const resUpdate = await request(app)
       .post('/api/notifications/subscribe')
+      .set('Authorization', parentAuth)
       .send({
         studentId: testStudentId,
         subscription: {
@@ -112,6 +138,7 @@ describe('Web Push Notifications API Tests', () => {
   it('POST /api/notifications/unsubscribe deletes subscription by endpoint', async () => {
     const res = await request(app)
       .post('/api/notifications/unsubscribe')
+      .set('Authorization', superAdminAuth)
       .send({ endpoint: testEndpoint });
 
     expect(res.status).toBe(200);

@@ -42,12 +42,25 @@ export function App() {
             localStorage.removeItem(SESSION_STORAGE_KEY);
           }
         } else if (parsed.type === 'PARENT' && parsed.student) {
-          setParentStudent(parsed.student);
+          if (parsed.token) {
+            setParentStudent(parsed.student);
+          } else {
+            // Sesión familiar anterior a JWT: solicitar re-ingreso limpio con DNI
+            localStorage.removeItem(SESSION_STORAGE_KEY);
+          }
         }
       } catch (e) {
         localStorage.removeItem(SESSION_STORAGE_KEY);
       }
     }
+
+    const onSessionExpired = () => {
+      setCurrentUser(null);
+      setParentStudent(null);
+      localStorage.removeItem(SESSION_STORAGE_KEY);
+    };
+    window.addEventListener('vulpiare:session-expired', onSessionExpired);
+    return () => window.removeEventListener('vulpiare:session-expired', onSessionExpired);
   }, []);
 
   const handleLoginSuccess = (data: LoginResponse) => {

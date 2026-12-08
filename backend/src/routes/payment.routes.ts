@@ -1,7 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { prisma } from '../utils/prisma';
 import { isNonCuotaConcept } from '../utils/plans';
-import { requireSuperAdmin } from '../utils/auth';
+import { AuthenticatedRequest, requireAuth, requireSuperAdmin } from '../utils/auth';
 import fs from 'fs';
 import path from 'path';
 
@@ -263,13 +263,29 @@ router.delete('/concepts/:id', requireSuperAdmin, async (req: Request, res: Resp
 // RUTAS DE REGISTRO Y GESTIÓN DE PAGOS
 // =========================================================================
 
-router.get('/', async (req: Request, res: Response) => {
+router.get('/', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   const { month, studentId } = req.query;
+  const auth = req.auth!;
+
+  let effectiveStudentId = studentId ? String(studentId) : undefined;
+  if (auth.role === 'PARENT') {
+    const ownStudentId = auth.studentId || auth.sub;
+    if (effectiveStudentId && effectiveStudentId !== ownStudentId) {
+      return res.status(403).json({
+        error: 'Acceso denegado. Solo podés consultar los pagos de tu propia alumna.',
+      });
+    }
+    effectiveStudentId = ownStudentId;
+  } else if (auth.role !== 'SUPER_ADMIN') {
+    return res.status(403).json({
+      error: 'Acceso denegado. Solamente Victoria puede consultar el módulo de pagos.',
+    });
+  }
 
   try {
     const where: any = {};
     if (month) where.month = String(month);
-    if (studentId) where.studentId = String(studentId);
+    if (effectiveStudentId) where.studentId = effectiveStudentId;
 
     const payments = await (prisma as any).paymentRecord.findMany({
       where,
@@ -303,7 +319,7 @@ router.get('/', async (req: Request, res: Response) => {
     console.warn('⚠️ Fallback activo en /api/payments:', error);
     let list = getLocalPayments();
     if (month) list = list.filter((p) => p.month === String(month));
-    if (studentId) list = list.filter((p) => p.studentId === String(studentId));
+    if (effectiveStudentId) list = list.filter((p) => p.studentId === effectiveStudentId);
     return res.json(list);
   }
 });

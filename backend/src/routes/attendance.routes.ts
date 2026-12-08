@@ -1,8 +1,14 @@
-import { Router, Request, Response } from 'express';
+import { Router, Response } from 'express';
 import { prisma } from '../utils/prisma';
 import { getTodayDateString, getTodayDayName } from '../utils/date';
 import { OFFICIAL_SHIFTS } from './student.routes';
 import { studentAttendsShift, isMakeupDisabledShift, isStudentMakeupDisabled, getMakeupWindowStartDate } from '../utils/plans';
+import {
+  AuthenticatedRequest,
+  requireAuth,
+  requireAdminOrSuperAdmin,
+  canAccessStudent,
+} from '../utils/auth';
 
 const router = Router();
 
@@ -25,7 +31,7 @@ const router = Router();
  *       200:
  *         description: Lista de asistencias registradas y alumnas del turno.
  */
-router.get('/today', async (req: Request, res: Response) => {
+router.get('/today', requireAdminOrSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
   const selectedDate = (req.query.date as string) || getTodayDateString();
   const todayDayName = getTodayDayName();
   const targetShift = (req.query.shift as string) || (new Date(`${selectedDate}T12:00:00`).getDay() === 2 || new Date(`${selectedDate}T12:00:00`).getDay() === 4 ? 'Martes y Jueves de 16 a 18' : OFFICIAL_SHIFTS[0]);
@@ -172,7 +178,7 @@ router.get('/today', async (req: Request, res: Response) => {
  *       200:
  *         description: Asistencia guardada.
  */
-router.post('/', async (req: Request, res: Response) => {
+router.post('/', requireAdminOrSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { studentId, status, date, isMakeup, makeupShift, shift, recordedByAdminId } = req.body;
     const targetDate = date || getTodayDateString();
@@ -232,11 +238,14 @@ router.post('/', async (req: Request, res: Response) => {
  *     summary: Solicitar o agendar una clase recuperatoria
  *     tags: [Asistencia]
  */
-router.post('/makeup-request', async (req: Request, res: Response) => {
+router.post('/makeup-request', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { studentId, date, shift } = req.body;
     if (!studentId || !date || !shift) {
       return res.status(400).json({ error: 'studentId, date y shift son requeridos.' });
+    }
+    if (!canAccessStudent(req.auth, String(studentId))) {
+      return res.status(403).json({ error: 'Acceso denegado. Solo podés agendar recuperatorios para tu propia alumna.' });
     }
 
     const student = await prisma.student.findUnique({ where: { id: studentId } });
@@ -357,12 +366,15 @@ router.post('/makeup-request', async (req: Request, res: Response) => {
  *     summary: Cancelar una clase de recuperación agendada pendiente
  *     tags: [Asistencia]
  */
-router.delete('/makeup-request/:id', async (req: Request, res: Response) => {
+router.delete('/makeup-request/:id', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   const { id } = req.params;
   try {
     const record = await prisma.attendanceRecord.findUnique({ where: { id } });
     if (!record) {
       return res.json({ success: true, message: 'La clase de recuperación ya fue cancelada.' });
+    }
+    if (!canAccessStudent(req.auth, record.studentId)) {
+      return res.status(403).json({ error: 'Acceso denegado. No tenés permiso para cancelar este recuperatorio.' });
     }
     if (!record.isMakeup || record.status !== 'PENDING') {
       return res.status(400).json({ error: 'Solo se pueden cancelar recuperatorios que estén pendientes de asistencia.' });
@@ -394,7 +406,7 @@ router.delete('/makeup-request/:id', async (req: Request, res: Response) => {
  *       200:
  *         description: Registros históricos de asistencias y retiros.
  */
-router.get('/history', async (req: Request, res: Response) => {
+router.get('/history', requireAdminOrSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { date, shift } = req.query;
 
@@ -454,7 +466,7 @@ router.get('/history', async (req: Request, res: Response) => {
  *     summary: Obtener lista pública de profesores para seleccionar acompañantes
  *     tags: [Asistencia]
  */
-router.get('/teachers', async (_req: Request, res: Response) => {
+router.get('/teachers', requireAdminOrSuperAdmin, async (_req: AuthenticatedRequest, res: Response) => {
   try {
     const teachers = await prisma.adminUser.findMany({
       select: { id: true, fullName: true, dni: true, role: true },
@@ -476,7 +488,7 @@ router.get('/teachers', async (_req: Request, res: Response) => {
  *     summary: Obtener profesoras acompañantes por fecha y turno
  *     tags: [Asistencia]
  */
-router.get('/assistants', async (req: Request, res: Response) => {
+router.get('/assistants', requireAdminOrSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
   const selectedDate = (req.query.date as string) || getTodayDateString();
   const shift = req.query.shift as string;
 
@@ -504,7 +516,7 @@ router.get('/assistants', async (req: Request, res: Response) => {
  *     summary: Asignar profesora acompañante / ayudante a un turno y fecha
  *     tags: [Asistencia]
  */
-router.post('/assistants', async (req: Request, res: Response) => {
+router.post('/assistants', requireAdminOrSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
   const { date, shift, teacherId } = req.body;
   if (!date || !shift || !teacherId) {
     return res.status(400).json({ error: 'date, shift y teacherId son requeridos.' });
@@ -541,7 +553,7 @@ router.post('/assistants', async (req: Request, res: Response) => {
  *     summary: Quitar profesora acompañante / ayudante
  *     tags: [Asistencia]
  */
-router.delete('/assistants/:id', async (req: Request, res: Response) => {
+router.delete('/assistants/:id', requireAdminOrSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
   const { id } = req.params;
   try {
     await prisma.shiftAssistant.delete({ where: { id } });
@@ -558,8 +570,11 @@ router.delete('/assistants/:id', async (req: Request, res: Response) => {
  *     summary: Obtener historial completo de asistencias de una alumna
  *     tags: [Asistencia]
  */
-router.get('/student/:studentId', async (req: Request, res: Response) => {
+router.get('/student/:studentId', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   const { studentId } = req.params;
+  if (!canAccessStudent(req.auth, studentId)) {
+    return res.status(403).json({ error: 'Acceso denegado. No tenés permiso para consultar las asistencias de esta alumna.' });
+  }
   try {
     const records = await prisma.attendanceRecord.findMany({
       where: { studentId },
@@ -588,7 +603,7 @@ router.get('/student/:studentId', async (req: Request, res: Response) => {
  *     summary: Eliminar registro de asistencia (para corregir marcas erróneas)
  *     tags: [Asistencia]
  */
-router.delete('/:id', async (req: Request, res: Response) => {
+router.delete('/:id', requireAdminOrSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
   const { id } = req.params;
   try {
     const record = await prisma.attendanceRecord.findUnique({ where: { id } });

@@ -29,7 +29,52 @@ function getJwtSecret(): string {
     return crypto.createHash('sha256').update(`vulpiare-jwt:${vapidSeed}`).digest('hex');
   }
 
+  if (process.env.VERCEL === '1' && process.env.NODE_ENV === 'production') {
+    throw new Error('JWT_SECRET no configurado en producción.');
+  }
+
   return 'vulpiare-dev-local-jwt-secret-change-in-production-2026';
+}
+
+const SCRYPT_PREFIX = 'scrypt$';
+const SCRYPT_KEYLEN = 64;
+
+/**
+ * Genera un hash seguro con salt aleatorio usando crypto.scryptSync (nativo de Node.js).
+ */
+export function hashPassword(plain: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(String(plain), salt, SCRYPT_KEYLEN).toString('hex');
+  return `${SCRYPT_PREFIX}${salt}$${derived}`;
+}
+
+export function isPasswordHashed(value?: string | null): boolean {
+  return typeof value === 'string' && value.startsWith(SCRYPT_PREFIX);
+}
+
+/**
+ * Verifica una contraseña contra un hash scrypt$ o (compatibilidad retroactiva) texto plano legacy.
+ */
+export function verifyPassword(plain: string, stored: string): boolean {
+  if (!plain || !stored) return false;
+  if (isPasswordHashed(stored)) {
+    const parts = stored.split('$');
+    if (parts.length !== 3) return false;
+    const [, salt, storedHex] = parts;
+    if (!salt || !storedHex) return false;
+    try {
+      const derived = crypto.scryptSync(String(plain), salt, SCRYPT_KEYLEN);
+      const expected = Buffer.from(storedHex, 'hex');
+      if (derived.length !== expected.length) {
+        crypto.timingSafeEqual(derived, derived);
+        return false;
+      }
+      return crypto.timingSafeEqual(derived, expected);
+    } catch {
+      return false;
+    }
+  }
+  return safeStringEqual(plain, stored);
 }
 
 function base64UrlEncode(input: Buffer | string): string {
@@ -191,6 +236,104 @@ export function requireAdminOrSuperAdmin(req: AuthenticatedRequest, res: Respons
   }
   req.auth = payload;
   return next();
+}
+
+/**
+ * Valida propiedad de recursos de una alumna (anti-IDOR):
+ * SUPER_ADMIN y ADMIN pueden acceder a cualquier alumna;
+ * PARENT únicamente a su propia alumna (auth.studentId === studentId).
+ */
+export function canAccessStudent(auth: AuthTokenPayload | undefined, studentId: string): boolean {
+  if (!auth || !studentId) return false;
+  if (auth.role === 'SUPER_ADMIN' || auth.role === 'ADMIN') return true;
+  if (auth.role === 'PARENT') {
+    const ownId = auth.studentId || auth.sub;
+    return ownId === studentId;
+  }
+  return false;
+}
+
+// =========================================================================
+// Rate Limiter en memoria para /api/auth/login (anti fuerza bruta / enumeración)
+// =========================================================================
+
+interface RateLimitEntry {
+  failedCount: number;
+  totalCount: number;
+  windowStart: number;
+}
+
+const LOGIN_WINDOW_MS = 15 * 60 * 1000; // 15 minutos
+const MAX_FAILED_LOGIN_ATTEMPTS = 15;
+const MAX_TOTAL_LOGIN_ATTEMPTS = 100;
+const loginAttemptsByIp = new Map<string, RateLimitEntry>();
+
+export function getClientIp(req: Request): string {
+  const forwarded = req.headers['x-forwarded-for'];
+  if (typeof forwarded === 'string' && forwarded.trim()) {
+    return forwarded.split(',')[0].trim();
+  }
+  return req.ip || req.socket?.remoteAddress || 'unknown';
+}
+
+function getOrResetEntry(ip: string, now: number): RateLimitEntry {
+  const existing = loginAttemptsByIp.get(ip);
+  if (!existing || now - existing.windowStart >= LOGIN_WINDOW_MS) {
+    const fresh: RateLimitEntry = { failedCount: 0, totalCount: 0, windowStart: now };
+    loginAttemptsByIp.set(ip, fresh);
+    return fresh;
+  }
+  return existing;
+}
+
+export function loginRateLimiter(req: Request, res: Response, next: NextFunction) {
+  if (process.env.NODE_ENV === 'test' && req.headers['x-enforce-rate-limit'] !== '1') {
+    return next();
+  }
+
+  const now = Date.now();
+  const ip = getClientIp(req);
+  const entry = getOrResetEntry(ip, now);
+
+  if (entry.failedCount >= MAX_FAILED_LOGIN_ATTEMPTS || entry.totalCount >= MAX_TOTAL_LOGIN_ATTEMPTS) {
+    const retryAfterSec = Math.max(1, Math.ceil((LOGIN_WINDOW_MS - (now - entry.windowStart)) / 1000));
+    res.setHeader('Retry-After', String(retryAfterSec));
+    return res.status(429).json({
+      error: 'Demasiados intentos de ingreso. Por seguridad, esperá unos minutos e intentá nuevamente.',
+    });
+  }
+
+  entry.totalCount += 1;
+
+  // Limpieza oportunista para evitar crecimiento infinito del Map
+  if (loginAttemptsByIp.size > 2000) {
+    for (const [k, v] of loginAttemptsByIp.entries()) {
+      if (now - v.windowStart >= LOGIN_WINDOW_MS) {
+        loginAttemptsByIp.delete(k);
+      }
+    }
+  }
+
+  return next();
+}
+
+export function recordFailedLoginAttempt(req: Request): void {
+  const now = Date.now();
+  const ip = getClientIp(req);
+  const entry = getOrResetEntry(ip, now);
+  entry.failedCount += 1;
+}
+
+export function clearFailedLoginAttempts(req: Request): void {
+  const ip = getClientIp(req);
+  const existing = loginAttemptsByIp.get(ip);
+  if (existing) {
+    existing.failedCount = 0;
+  }
+}
+
+export function resetLoginRateLimiter(): void {
+  loginAttemptsByIp.clear();
 }
 
 /**

@@ -105,6 +105,7 @@ describe('Student ABM Integration Tests & Bug Regressions', () => {
       // Verify GET /api/students?status=ACTIVE includes student
       const listRes = await request(app)
         .get('/api/students')
+        .set('Authorization', superAdminAuth)
         .query({ status: 'ACTIVE' });
 
       expect(listRes.status).toBe(200);
@@ -135,8 +136,16 @@ describe('Student ABM Integration Tests & Bug Regressions', () => {
     const studentId = createRes.body.id;
 
     try {
+      const studentAuth = `Bearer ${signAuthToken({
+        sub: studentId,
+        role: 'PARENT',
+        dni: testDni,
+        studentId,
+      })}`;
+
       const termsRes = await request(app)
         .post(`/api/students/${studentId}/terms`)
+        .set('Authorization', studentAuth)
         .send({ version: '2026.11' });
 
       expect(termsRes.status).toBe(200);
@@ -145,7 +154,9 @@ describe('Student ABM Integration Tests & Bug Regressions', () => {
       expect(termsRes.body.student.termsAcceptedAt).toBeDefined();
 
       // Verify GET /api/students/:id returns terms fields
-      const getRes = await request(app).get(`/api/students/${studentId}`);
+      const getRes = await request(app)
+        .get(`/api/students/${studentId}`)
+        .set('Authorization', studentAuth);
       expect(getRes.status).toBe(200);
       expect(getRes.body.termsVersion).toBe('2026.11');
       expect(getRes.body.termsAcceptedAt).toBeDefined();

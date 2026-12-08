@@ -35,8 +35,16 @@ function withAuthHeaders(extra: Record<string, string> = {}): Record<string, str
   return headers;
 }
 
-async function parseResponse<T>(res: Response): Promise<T> {
+async function parseResponse<T>(res: Response, options?: { isLogin?: boolean }): Promise<T> {
   if (!res.ok) {
+    if (res.status === 401 && !options?.isLogin && typeof window !== 'undefined') {
+      try {
+        window.localStorage?.removeItem(SESSION_STORAGE_KEY);
+        window.dispatchEvent(new CustomEvent('vulpiare:session-expired'));
+      } catch {
+        // Ignorar errores de entorno sin window/localStorage
+      }
+    }
     let errorMsg = `Error ${res.status}: ${res.statusText}`;
     try {
       const data = await res.json();
@@ -56,7 +64,7 @@ export async function loginWithDNI(dni: string, password?: string, roleChoice?: 
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ dni, password, roleChoice }),
   });
-  return parseResponse(res);
+  return parseResponse(res, { isLogin: true });
 }
 
 // Admins (Profesores)
@@ -106,18 +114,18 @@ export async function getStudents(shift?: string, status?: string): Promise<Stud
   if (status) params.append('status', status);
   const queryString = params.toString();
   const url = queryString ? `${API_BASE}/students?${queryString}` : `${API_BASE}/students`;
-  const res = await fetch(url);
+  const res = await fetch(url, { headers: withAuthHeaders() });
   return parseResponse(res);
 }
 
 export async function getStudentById(id: string): Promise<Student> {
-  const res = await fetch(`${API_BASE}/students/${id}`);
+  const res = await fetch(`${API_BASE}/students/${id}`, { headers: withAuthHeaders() });
   return parseResponse(res);
 }
 export async function acceptStudentTerms(studentId: string, version: string = '2026.11'): Promise<{ success: boolean; student: Partial<Student> }> {
   const res = await fetch(`${API_BASE}/students/${studentId}/terms`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: withAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ version }),
   });
   return parseResponse(res);
@@ -168,14 +176,14 @@ export async function getTodayAttendance(shift?: string, date?: string): Promise
   if (shift) params.append('shift', shift);
   if (date) params.append('date', date);
   const url = `${API_BASE}/attendance/today?${params.toString()}`;
-  const res = await fetch(url);
+  const res = await fetch(url, { headers: withAuthHeaders() });
   return parseResponse(res);
 }
 
 export async function saveAttendance(studentId: string, status: 'PRESENT' | 'ABSENT' | 'PENDING', recordedByAdminId?: string, date?: string, isMakeup?: boolean, makeupShift?: string, shift?: string): Promise<any> {
   const res = await fetch(`${API_BASE}/attendance`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: withAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ studentId, status, recordedByAdminId, date, isMakeup, makeupShift, shift }),
   });
   return parseResponse(res);
@@ -184,7 +192,7 @@ export async function saveAttendance(studentId: string, status: 'PRESENT' | 'ABS
 export async function requestMakeupClass(studentId: string, date: string, shift: string): Promise<AttendanceRecord> {
   const res = await fetch(`${API_BASE}/attendance/makeup-request`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: withAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ studentId, date, shift }),
   });
   return parseResponse(res);
@@ -193,6 +201,7 @@ export async function requestMakeupClass(studentId: string, date: string, shift:
 export async function cancelMakeupClass(id: string): Promise<{ success: boolean; message: string }> {
   const res = await fetch(`${API_BASE}/attendance/makeup-request/${id}`, {
     method: 'DELETE',
+    headers: withAuthHeaders(),
   });
   return parseResponse(res);
 }
@@ -201,21 +210,25 @@ export async function getAttendanceHistory(date?: string, shift?: string): Promi
   const params = new URLSearchParams();
   if (date) params.append('date', date);
   if (shift) params.append('shift', shift);
-  const res = await fetch(`${API_BASE}/attendance/history?${params.toString()}`);
+  const res = await fetch(`${API_BASE}/attendance/history?${params.toString()}`, {
+    headers: withAuthHeaders(),
+  });
   return parseResponse(res);
 }
 
 export async function getStudentAttendances(studentId: string): Promise<AttendanceRecord[]> {
-  const res = await fetch(`${API_BASE}/attendance/student/${studentId}`);
+  const res = await fetch(`${API_BASE}/attendance/student/${studentId}`, {
+    headers: withAuthHeaders(),
+  });
   return parseResponse(res);
 }
 
 export async function deleteAttendance(id: string, userDni?: string): Promise<{ success: boolean; message: string }> {
-  const headers: Record<string, string> = {};
-  if (userDni) headers['x-user-dni'] = userDni;
+  const extra: Record<string, string> = {};
+  if (userDni) extra['x-user-dni'] = userDni;
   const res = await fetch(`${API_BASE}/attendance/${id}`, {
     method: 'DELETE',
-    headers,
+    headers: withAuthHeaders(extra),
   });
   return parseResponse(res);
 }
@@ -237,7 +250,7 @@ export interface SavePickupPayload {
 export async function savePickup(data: SavePickupPayload): Promise<PickupRecord> {
   const res = await fetch(`${API_BASE}/pickups`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: withAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(data),
   });
   return parseResponse(res);
@@ -245,7 +258,7 @@ export async function savePickup(data: SavePickupPayload): Promise<PickupRecord>
 
 // Profesoras Acompañantes / Ayudantes
 export async function getPublicTeachers(): Promise<AdminUser[]> {
-  const res = await fetch(`${API_BASE}/attendance/teachers`);
+  const res = await fetch(`${API_BASE}/attendance/teachers`, { headers: withAuthHeaders() });
   return parseResponse(res);
 }
 
@@ -253,14 +266,16 @@ export async function getShiftAssistants(date?: string, shift?: string): Promise
   const params = new URLSearchParams();
   if (date) params.append('date', date);
   if (shift) params.append('shift', shift);
-  const res = await fetch(`${API_BASE}/attendance/assistants?${params.toString()}`);
+  const res = await fetch(`${API_BASE}/attendance/assistants?${params.toString()}`, {
+    headers: withAuthHeaders(),
+  });
   return parseResponse(res);
 }
 
 export async function addShiftAssistant(date: string, shift: string, teacherId: string): Promise<ShiftAssistant> {
   const res = await fetch(`${API_BASE}/attendance/assistants`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: withAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ date, shift, teacherId }),
   });
   return parseResponse(res);
@@ -269,6 +284,7 @@ export async function addShiftAssistant(date: string, shift: string, teacherId: 
 export async function removeShiftAssistant(id: string): Promise<void> {
   const res = await fetch(`${API_BASE}/attendance/assistants/${id}`, {
     method: 'DELETE',
+    headers: withAuthHeaders(),
   });
   return parseResponse(res);
 }
@@ -321,7 +337,7 @@ export async function getPayments(month?: string, studentId?: string): Promise<P
   if (studentId) params.append('studentId', studentId);
   const queryString = params.toString();
   const url = queryString ? `${API_BASE}/payments?${queryString}` : `${API_BASE}/payments`;
-  const res = await fetch(url);
+  const res = await fetch(url, { headers: withAuthHeaders() });
   return parseResponse(res);
 }
 
@@ -480,7 +496,7 @@ export async function subscribeToPushNotifications(
   const subJson = typeof subscription.toJSON === 'function' ? subscription.toJSON() : subscription;
   const res = await fetch(`${API_BASE}/notifications/subscribe`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: withAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({
       studentId,
       subscription: subJson,
@@ -495,7 +511,7 @@ export async function unsubscribeFromPushNotifications(
 ): Promise<{ success: boolean; message: string }> {
   const res = await fetch(`${API_BASE}/notifications/unsubscribe`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: withAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ endpoint }),
   });
   return parseResponse(res);

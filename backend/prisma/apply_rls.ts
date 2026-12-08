@@ -12,6 +12,10 @@ async function main() {
     'AttendanceRecord',
     'PickupRecord',
     'ShiftAssistant',
+    'PaymentRecord',
+    'PaymentConcept',
+    'FixedExpense',
+    'PushSubscription',
   ];
 
   for (const table of tables) {

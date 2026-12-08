@@ -1,9 +1,17 @@
 import { Router, Request, Response } from 'express';
 import { prisma } from '../utils/prisma';
 import { validatePlanSchedule, STUDENT_PLANS } from '../utils/plans';
-import { requireSuperAdmin } from '../utils/auth';
+import { requireSuperAdmin, hashPassword } from '../utils/auth';
 
 const router = Router();
+
+function sanitizeAdminUser(t: any) {
+  const { password: _password, ...safeTeacher } = t;
+  return {
+    ...safeTeacher,
+    permissions: typeof t.permissions === 'string' ? JSON.parse(t.permissions || '{}') : t.permissions,
+  };
+}
 
 /**
  * @openapi
@@ -22,10 +30,7 @@ router.get('/teachers', requireSuperAdmin, async (_req: Request, res: Response) 
     const teachers = await prisma.adminUser.findMany({
       orderBy: { createdAt: 'desc' },
     });
-    const formatted = teachers.map((t) => ({
-      ...t,
-      permissions: typeof t.permissions === 'string' ? JSON.parse(t.permissions || '{}') : t.permissions,
-    }));
+    const formatted = teachers.map((t) => sanitizeAdminUser(t));
     return res.json(formatted);
   } catch (error) {
     return res.json([
@@ -78,16 +83,13 @@ router.post('/teachers', requireSuperAdmin, async (req: Request, res: Response) 
       data: {
         dni: cleanDni,
         fullName: fullName.trim(),
-        password: teacherPassword,
+        password: hashPassword(teacherPassword),
         role: 'ADMIN',
         permissions: typeof permissions === 'string' ? permissions : JSON.stringify(permissions || { canAttendance: true, canPickups: true, canHistory: true }),
       },
     });
 
-    return res.status(201).json({
-      ...newTeacher,
-      permissions: typeof newTeacher.permissions === 'string' ? JSON.parse(newTeacher.permissions) : newTeacher.permissions,
-    });
+    return res.status(201).json(sanitizeAdminUser(newTeacher));
   } catch (error: any) {
     console.error('Error al crear profesor:', error);
     return res.status(500).json({ error: `Error al crear profesor: ${error?.message || String(error)}` });
@@ -118,7 +120,7 @@ router.put('/teachers/:id', requireSuperAdmin, async (req: Request, res: Respons
 
     const updateData: any = {};
     if (fullName) updateData.fullName = fullName.trim();
-    if (password && String(password).trim()) updateData.password = String(password).trim();
+    if (password && String(password).trim()) updateData.password = hashPassword(String(password).trim());
     if (permissions) updateData.permissions = typeof permissions === 'string' ? permissions : JSON.stringify(permissions);
 
     const updated = await prisma.adminUser.update({
@@ -126,10 +128,7 @@ router.put('/teachers/:id', requireSuperAdmin, async (req: Request, res: Respons
       data: updateData,
     });
 
-    return res.json({
-      ...updated,
-      permissions: typeof updated.permissions === 'string' ? JSON.parse(updated.permissions) : updated.permissions,
-    });
+    return res.json(sanitizeAdminUser(updated));
   } catch (error) {
     return res.status(500).json({ error: 'Error al actualizar profesor.' });
   }
