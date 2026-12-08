@@ -9,6 +9,9 @@ import {
   PaymentRecord,
   PaymentConcept,
   FixedExpense,
+  ClassCancellationAdmin,
+  ClassCancellationParent,
+  RsvpResponse,
 } from '../types';
 
 const API_BASE = '/api';
@@ -171,20 +174,86 @@ export async function getShifts(): Promise<string[]> {
 }
 
 // Asistencia
-export async function getTodayAttendance(shift?: string, date?: string): Promise<{ date: string; shift: string; todayDayName: string; students: TodayStudentAttendance[]; assistants?: ShiftAssistant[] }> {
+export interface TodayAttendanceResponse {
+  date: string;
+  shift: string;
+  todayDayName: string;
+  students: TodayStudentAttendance[];
+  assistants?: ShiftAssistant[];
+  isRecoverySession?: boolean;
+  pickupEnabled?: boolean;
+  activeRecoveryCancellation?: {
+    id: string;
+    originalDate: string;
+    originalShift: string;
+    status: string;
+    reason: string;
+    rescheduledDate?: string | null;
+    rescheduledStartTime?: string | null;
+    rescheduledEndTime?: string | null;
+    rescheduledNotes?: string | null;
+    pickupEnabled: boolean;
+  } | null;
+  cancellation?: {
+    id: string;
+    originalDate: string;
+    originalShift: string;
+    status: string;
+    reason: string;
+    rescheduledDate?: string | null;
+    rescheduledStartTime?: string | null;
+    rescheduledEndTime?: string | null;
+  } | null;
+  recoveryCancellations?: Array<{
+    id: string;
+    originalDate: string;
+    originalShift: string;
+    status: string;
+    reason: string;
+    rescheduledDate?: string | null;
+    rescheduledStartTime?: string | null;
+    rescheduledEndTime?: string | null;
+    pickupEnabled: boolean;
+  }>;
+}
+
+export async function getTodayAttendance(
+  shift?: string,
+  date?: string,
+  cancellationId?: string
+): Promise<TodayAttendanceResponse> {
   const params = new URLSearchParams();
   if (shift) params.append('shift', shift);
   if (date) params.append('date', date);
+  if (cancellationId) params.append('cancellationId', cancellationId);
   const url = `${API_BASE}/attendance/today?${params.toString()}`;
   const res = await fetch(url, { headers: withAuthHeaders() });
   return parseResponse(res);
 }
 
-export async function saveAttendance(studentId: string, status: 'PRESENT' | 'ABSENT' | 'PENDING', recordedByAdminId?: string, date?: string, isMakeup?: boolean, makeupShift?: string, shift?: string): Promise<any> {
+export async function saveAttendance(
+  studentId: string,
+  status: 'PRESENT' | 'ABSENT' | 'PENDING',
+  recordedByAdminId?: string,
+  date?: string,
+  isMakeup?: boolean,
+  makeupShift?: string,
+  shift?: string,
+  classCancellationId?: string
+): Promise<any> {
   const res = await fetch(`${API_BASE}/attendance`, {
     method: 'POST',
     headers: withAuthHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify({ studentId, status, recordedByAdminId, date, isMakeup, makeupShift, shift }),
+    body: JSON.stringify({
+      studentId,
+      status,
+      recordedByAdminId,
+      date,
+      isMakeup,
+      makeupShift,
+      shift,
+      ...(classCancellationId ? { classCancellationId } : {}),
+    }),
   });
   return parseResponse(res);
 }
@@ -513,6 +582,99 @@ export async function unsubscribeFromPushNotifications(
     method: 'POST',
     headers: withAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ endpoint }),
+  });
+  return parseResponse(res);
+}
+
+// Cancelaciones y Reprogramaciones de Clases (Gestión + Votación Sí/No)
+export async function getClassCancellations(filters?: {
+  status?: string;
+  shift?: string;
+  date?: string;
+  originalDate?: string;
+  rescheduledDate?: string;
+  includeRestored?: boolean;
+}): Promise<ClassCancellationAdmin[]> {
+  const params = new URLSearchParams();
+  if (filters?.status) params.append('status', filters.status);
+  if (filters?.shift) params.append('shift', filters.shift);
+  if (filters?.date) params.append('date', filters.date);
+  if (filters?.originalDate) params.append('originalDate', filters.originalDate);
+  if (filters?.rescheduledDate) params.append('rescheduledDate', filters.rescheduledDate);
+  if (filters?.includeRestored) params.append('includeRestored', 'true');
+  const qs = params.toString();
+  const res = await fetch(`${API_BASE}/class-cancellations${qs ? `?${qs}` : ''}`, {
+    headers: withAuthHeaders(),
+  });
+  return parseResponse(res);
+}
+
+export async function createClassCancellation(payload: {
+  originalDate: string;
+  originalShift: string;
+  reason: string;
+  mode: 'PENDING_RESCHEDULE' | 'RESCHEDULED' | 'NO_RECOVERY';
+  rescheduledDate?: string;
+  rescheduledStartTime?: string;
+  rescheduledEndTime?: string;
+  rescheduledNotes?: string;
+  sendPush?: boolean;
+}): Promise<ClassCancellationAdmin> {
+  const res = await fetch(`${API_BASE}/class-cancellations`, {
+    method: 'POST',
+    headers: withAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  return parseResponse(res);
+}
+
+export async function rescheduleClassCancellation(
+  id: string,
+  payload: {
+    rescheduledDate: string;
+    rescheduledStartTime: string;
+    rescheduledEndTime?: string;
+    rescheduledNotes?: string;
+    sendPush?: boolean;
+    resetRsvps?: boolean;
+  }
+): Promise<ClassCancellationAdmin> {
+  const res = await fetch(`${API_BASE}/class-cancellations/${id}/reschedule`, {
+    method: 'PATCH',
+    headers: withAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  return parseResponse(res);
+}
+
+export async function restoreClassCancellation(
+  id: string,
+  sendPush: boolean = true
+): Promise<ClassCancellationAdmin> {
+  const res = await fetch(`${API_BASE}/class-cancellations/${id}/restore`, {
+    method: 'PATCH',
+    headers: withAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ sendPush }),
+  });
+  return parseResponse(res);
+}
+
+export async function getStudentClassCancellations(studentId: string): Promise<ClassCancellationParent[]> {
+  const res = await fetch(`${API_BASE}/class-cancellations/student/${studentId}`, {
+    headers: withAuthHeaders(),
+  });
+  return parseResponse(res);
+}
+
+export async function submitRecoveryRsvp(
+  cancellationId: string,
+  studentId: string,
+  response: RsvpResponse
+): Promise<ClassCancellationParent> {
+  const res = await fetch(`${API_BASE}/class-cancellations/${cancellationId}/rsvp`, {
+    method: 'POST',
+    headers: withAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ studentId, response }),
   });
   return parseResponse(res);
 }

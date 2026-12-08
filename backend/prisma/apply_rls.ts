@@ -16,6 +16,8 @@ async function main() {
     'PaymentConcept',
     'FixedExpense',
     'PushSubscription',
+    'ClassCancellation',
+    'ClassRecoveryRsvp',
   ];
 
   for (const table of tables) {

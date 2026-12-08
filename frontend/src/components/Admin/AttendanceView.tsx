@@ -1,16 +1,33 @@
-import { ToastNotification } from '../Common/ConfirmModal';
+import { ConfirmModal, ToastNotification } from '../Common/ConfirmModal';
 import React, { useState, useEffect, useRef } from 'react';
-import { CheckCircle2, XCircle, Clock, RefreshCw, UserCheck, Plus, Search, X, Calendar, UserPlus } from 'lucide-react';
-import { getTodayAttendance, saveAttendance, getStudents, getPublicTeachers, getShiftAssistants, addShiftAssistant, removeShiftAssistant } from '../../services/api';
-import { TodayStudentAttendance, AdminUser, Student, OFFICIAL_SHIFTS, ShiftAssistant } from '../../types';
+import { CheckCircle2, XCircle, Clock, RefreshCw, UserCheck, Plus, Search, X, Calendar, UserPlus, AlertTriangle, ArrowLeft, Sparkles } from 'lucide-react';
+import {
+  getTodayAttendance,
+  saveAttendance,
+  getStudents,
+  getPublicTeachers,
+  getShiftAssistants,
+  addShiftAssistant,
+  removeShiftAssistant,
+  getClassCancellations,
+  createClassCancellation,
+  rescheduleClassCancellation,
+  restoreClassCancellation,
+  TodayAttendanceResponse,
+} from '../../services/api';
+import { TodayStudentAttendance, AdminUser, Student, OFFICIAL_SHIFTS, ShiftAssistant, ClassCancellationAdmin } from '../../types';
 import { getDefaultShiftForDate, isShiftMatchingDay } from '../../utils/shiftUtils';
 import { studentAttendsShift } from '../../utils/plans';
+import { CancelClassModal, RescheduleClassModal, formatDateNiceAR } from './ClassCancellationModals';
+import { ClassCancellationCard } from './ClassCancellationCard';
 
 interface AttendanceViewProps {
   shift: string;
   user: AdminUser;
   onShiftChange?: (newShift: string) => void;
-  onNavigateToPickups?: () => void;
+  onNavigateToPickups?: (options?: { date?: string; shift?: string; cancellationId?: string }) => void;
+  initialRecoveryCancellationId?: string | null;
+  onClearInitialRecovery?: () => void;
 }
 
 export const AttendanceView: React.FC<AttendanceViewProps> = ({
@@ -18,7 +35,10 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
   user,
   onShiftChange,
   onNavigateToPickups,
+  initialRecoveryCancellationId,
+  onClearInitialRecovery,
 }) => {
+  const isSuperAdmin = user.role === 'SUPER_ADMIN';
   // Configuración de fecha por defecto (YYYY-MM-DD)
   const getTodayISO = () => {
     const today = new Date();
@@ -29,11 +49,20 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
   };
 
   const [selectedDate, setSelectedDate] = useState<string>(getTodayISO());
-  const [data, setData] = useState<{ date: string; shift: string; todayDayName: string; students: TodayStudentAttendance[]; assistants?: ShiftAssistant[] } | null>(null);
+  const [data, setData] = useState<TodayAttendanceResponse | null>(null);
   const [assistants, setAssistants] = useState<ShiftAssistant[]>([]);
   const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // Cancelaciones y Reprogramaciones
+  const [activeCancellation, setActiveCancellation] = useState<ClassCancellationAdmin | null>(null);
+  const [pendingReschedules, setPendingReschedules] = useState<ClassCancellationAdmin[]>([]);
+  const [activeRecoveryId, setActiveRecoveryId] = useState<string | null>(initialRecoveryCancellationId || null);
+  const [cancelModalOpen, setCancelModalOpen] = useState(false);
+  const [rescheduleTarget, setRescheduleTarget] = useState<ClassCancellationAdmin | null>(null);
+  const [restoreTarget, setRestoreTarget] = useState<ClassCancellationAdmin | null>(null);
+  const [submittingCancellation, setSubmittingCancellation] = useState(false);
 
   // Modal de Recuperatorio
   const [makeupModalOpen, setMakeupModalOpen] = useState(false);
@@ -61,7 +90,29 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
     }
   }, []);
 
+  useEffect(() => {
+    if (initialRecoveryCancellationId) {
+      setActiveRecoveryId(initialRecoveryCancellationId);
+      onClearInitialRecovery?.();
+    }
+  }, [initialRecoveryCancellationId]);
+
+  const loadPendingReschedules = async () => {
+    if (!isSuperAdmin) return;
+    try {
+      const list = await getClassCancellations({ status: 'PENDING_RESCHEDULE' });
+      setPendingReschedules(Array.isArray(list) ? list : []);
+    } catch {
+      // Silencioso para no interferir con la vista principal
+    }
+  };
+
+  useEffect(() => {
+    loadPendingReschedules();
+  }, [isSuperAdmin]);
+
   const handleDateChange = (newDate: string) => {
+    setActiveRecoveryId(null);
     setSelectedDate(newDate);
     if (onShiftChange && !isShiftMatchingDay(shift, newDate)) {
       const autoShift = getDefaultShiftForDate(newDate);
@@ -69,12 +120,22 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
     }
   };
 
+  const fetchActiveCancellationDetail = async (targetDate: string, targetShift: string) => {
+    try {
+      const list = await getClassCancellations({ originalDate: targetDate, shift: targetShift });
+      const active = Array.isArray(list) ? list.find((c) => c.status !== 'RESTORED') || null : null;
+      setActiveCancellation(active);
+    } catch {
+      setActiveCancellation(null);
+    }
+  };
+
   const fetchAttendance = async (forceFresh = false) => {
     const currentRequestId = ++requestCounterRef.current;
-    const cacheKey = `${selectedDate}__${shift}`;
+    const cacheKey = activeRecoveryId ? `recovery__${activeRecoveryId}` : `${selectedDate}__${shift}`;
 
     const cached = cacheRef.current.get(cacheKey);
-    if (cached && !forceFresh) {
+    if (cached && !forceFresh && !activeRecoveryId) {
       setData(cached.data);
       setAssistants(cached.assistants);
       setLoading(false);
@@ -84,6 +145,11 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
           const astList = fresh.assistants || cached.assistants || [];
           setAssistants(astList);
           cacheRef.current.set(cacheKey, { data: fresh, assistants: astList });
+          if (fresh.cancellation) {
+            fetchActiveCancellationDetail(selectedDate, shift);
+          } else {
+            setActiveCancellation(null);
+          }
         }
       }).catch(() => {});
       return;
@@ -93,12 +159,20 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
     setLoading(true);
     setError(null);
     try {
-      const res = await getTodayAttendance(shift, selectedDate);
+      const res = activeRecoveryId
+        ? await getTodayAttendance(shift, selectedDate, activeRecoveryId)
+        : await getTodayAttendance(shift, selectedDate);
       if (requestCounterRef.current !== currentRequestId) return;
       const astList = res.assistants || [];
       setData(res);
       setAssistants(astList);
       cacheRef.current.set(cacheKey, { data: res, assistants: astList });
+
+      if (!activeRecoveryId && res.cancellation) {
+        await fetchActiveCancellationDetail(selectedDate, shift);
+      } else {
+        setActiveCancellation(null);
+      }
     } catch (err: any) {
       if (requestCounterRef.current === currentRequestId) {
         setError('Error al cargar la lista de asistencia.');
@@ -112,7 +186,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
 
   useEffect(() => {
     fetchAttendance();
-  }, [shift, selectedDate]);
+  }, [shift, selectedDate, activeRecoveryId]);
 
   const handleToggleAttendance = async (
     studentId: string,
@@ -164,18 +238,111 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
     }
 
     try {
-      await saveAttendance(studentId, targetStatus, user.id, selectedDate, isMakeup, shift, shift);
+      const effectiveDate = activeRecoveryId && data?.date ? data.date : selectedDate;
+      const effectiveShift = activeRecoveryId && data?.shift ? data.shift : shift;
+      await saveAttendance(
+        studentId,
+        targetStatus,
+        user.id,
+        effectiveDate,
+        activeRecoveryId ? false : isMakeup,
+        effectiveShift,
+        effectiveShift,
+        activeRecoveryId || undefined
+      );
       // Sincronización en segundo plano sin parpadeos
-      const fresh = await getTodayAttendance(shift, selectedDate);
+      const fresh = activeRecoveryId
+        ? await getTodayAttendance(effectiveShift, effectiveDate, activeRecoveryId)
+        : await getTodayAttendance(shift, selectedDate);
       if (fresh) {
         setData(fresh);
-        cacheRef.current.set(`${selectedDate}__${shift}`, { data: fresh, assistants: fresh.assistants || assistants });
+        const key = activeRecoveryId ? `recovery__${activeRecoveryId}` : `${selectedDate}__${shift}`;
+        cacheRef.current.set(key, { data: fresh, assistants: fresh.assistants || assistants });
       }
     } catch (err) {
       if (prevData) setData(prevData);
       setToast({ message: 'Error al guardar asistencia.', type: 'error' });
     } finally {
       setSavingId(null);
+    }
+  };
+
+  const handleConfirmCancelClass = async (payload: {
+    originalDate: string;
+    originalShift: string;
+    reason: string;
+    mode: 'PENDING_RESCHEDULE' | 'RESCHEDULED' | 'NO_RECOVERY';
+    rescheduledDate?: string;
+    rescheduledStartTime?: string;
+    rescheduledEndTime?: string;
+    rescheduledNotes?: string;
+    sendPush: boolean;
+  }) => {
+    setSubmittingCancellation(true);
+    try {
+      const created = await createClassCancellation(payload);
+      setCancelModalOpen(false);
+      setActiveCancellation(created);
+      cacheRef.current.delete(`${selectedDate}__${shift}`);
+      await Promise.all([fetchAttendance(true), loadPendingReschedules()]);
+      const pushSummary = created.cancelPushStats
+        ? ` Push enviado a ${created.cancelPushStats.studentsWithPush}/${created.cancelPushStats.totalStudents} familias.`
+        : '';
+      setToast({
+        message: `Clase cancelada correctamente.${pushSummary}`,
+        type: 'success',
+      });
+    } catch (err: any) {
+      setToast({ message: err?.message || 'Error al cancelar la clase.', type: 'error' });
+    } finally {
+      setSubmittingCancellation(false);
+    }
+  };
+
+  const handleConfirmReschedule = async (
+    id: string,
+    payload: {
+      rescheduledDate: string;
+      rescheduledStartTime: string;
+      rescheduledEndTime?: string;
+      rescheduledNotes?: string;
+      sendPush: boolean;
+    }
+  ) => {
+    setSubmittingCancellation(true);
+    try {
+      const updated = await rescheduleClassCancellation(id, payload);
+      setRescheduleTarget(null);
+      if (activeCancellation?.id === id) {
+        setActiveCancellation(updated);
+      }
+      cacheRef.current.clear();
+      await Promise.all([fetchAttendance(true), loadPendingReschedules()]);
+      setToast({
+        message: 'Clase reprogramada y notificación enviada a las familias.',
+        type: 'success',
+      });
+    } catch (err: any) {
+      setToast({ message: err?.message || 'Error al reprogramar la clase.', type: 'error' });
+    } finally {
+      setSubmittingCancellation(false);
+    }
+  };
+
+  const handleConfirmRestore = async () => {
+    if (!restoreTarget) return;
+    setSubmittingCancellation(true);
+    try {
+      await restoreClassCancellation(restoreTarget.id, true);
+      setRestoreTarget(null);
+      setActiveCancellation(null);
+      cacheRef.current.clear();
+      await Promise.all([fetchAttendance(true), loadPendingReschedules()]);
+      setToast({ message: 'Clase restaurada con normalidad.', type: 'success' });
+    } catch (err: any) {
+      setToast({ message: err?.message || 'Error al restaurar la clase.', type: 'error' });
+    } finally {
+      setSubmittingCancellation(false);
     }
   };
 
@@ -346,7 +513,10 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
               </label>
               <select
                 value={shift}
-                onChange={(e) => onShiftChange && onShiftChange(e.target.value)}
+                onChange={(e) => {
+                  setActiveRecoveryId(null);
+                  if (onShiftChange) onShiftChange(e.target.value);
+                }}
                 className="w-full max-w-full min-w-0 px-3.5 py-2.5 rounded-2xl bg-white text-slate-900 text-xs font-bold focus:outline-none shadow-sm cursor-pointer min-h-[42px]"
               >
                 {OFFICIAL_SHIFTS.map((sh) => (
@@ -410,6 +580,95 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
         </div>
       )}
 
+      {/* Aviso rápido para Super Admin si hay clases canceladas pendientes de reprogramar */}
+      {isSuperAdmin && pendingReschedules.length > 0 && !activeRecoveryId && (
+        <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-2xs">
+          <div className="flex items-center gap-2 text-xs font-extrabold text-amber-950">
+            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+            <span>
+              Tenés {pendingReschedules.length}{' '}
+              {pendingReschedules.length === 1 ? 'clase cancelada pendiente' : 'clases canceladas pendientes'} de reprogramar.
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {pendingReschedules.slice(0, 2).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setRescheduleTarget(item)}
+                className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-black transition-all"
+              >
+                Reprogramar {formatDateNiceAR(item.originalDate)}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Banner de clases reprogramadas para dictarse en la fecha seleccionada */}
+      {!activeRecoveryId && data?.recoveryCancellations && data.recoveryCancellations.length > 0 && (
+        <div className="space-y-2">
+          {data.recoveryCancellations.map((rec) => (
+            <div
+              key={rec.id}
+              className="p-4 rounded-3xl bg-purple-50 border border-purple-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs"
+            >
+              <div className="space-y-0.5">
+                <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-purple-700 text-white">
+                  <Sparkles className="w-3 h-3" />
+                  Clase de recuperación programada hoy
+                </span>
+                <p className="text-sm font-black text-purple-950">
+                  {rec.originalShift} · {rec.rescheduledStartTime}
+                  {rec.rescheduledEndTime ? ` a ${rec.rescheduledEndTime} hs` : ' hs'}
+                </p>
+                <p className="text-xs font-semibold text-purple-800">
+                  Recupera la clase cancelada del {formatDateNiceAR(rec.originalDate)} ({rec.reason})
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveRecoveryId(rec.id)}
+                className="self-start sm:self-center px-4 py-2.5 rounded-2xl bg-purple-700 hover:bg-purple-800 text-white text-xs font-black shadow-sm transition-all"
+              >
+                Abrir asistencia de recuperación
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Banner cuando estamos tomando asistencia de una clase reprogramada */}
+      {activeRecoveryId && data?.activeRecoveryCancellation && (
+        <div className="p-4 rounded-3xl bg-purple-900 text-white border border-purple-700 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-1">
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/15 text-[10px] font-black uppercase tracking-wider">
+              <Sparkles className="w-3 h-3" />
+              Modo Asistencia de Recuperación Grupal
+            </span>
+            <h3 className="text-base font-black">
+              {formatDateNiceAR(data.activeRecoveryCancellation.rescheduledDate)} ·{' '}
+              {data.activeRecoveryCancellation.rescheduledStartTime}
+              {data.activeRecoveryCancellation.rescheduledEndTime
+                ? ` a ${data.activeRecoveryCancellation.rescheduledEndTime} hs`
+                : ' hs'}
+            </h3>
+            <p className="text-xs text-purple-200 font-semibold">
+              Recupera: {formatDateNiceAR(data.activeRecoveryCancellation.originalDate)} · {data.activeRecoveryCancellation.originalShift}
+              {!data.pickupEnabled && ' · Sin registro de retiros (solo turno 16:45 a 18)'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveRecoveryId(null)}
+            className="self-start sm:self-center px-3.5 py-2 rounded-2xl bg-white/15 hover:bg-white/25 text-white text-xs font-extrabold flex items-center gap-1.5"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Volver a asistencia normal</span>
+          </button>
+        </div>
+      )}
+
       {/* Acciones Superiores */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-1">
         <div className="flex items-center gap-2">
@@ -427,27 +686,50 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {/* Botón Cancelar Clase (EXCLUSIVO SUPER_ADMIN) */}
+          {isSuperAdmin && !activeCancellation && !activeRecoveryId && (
+            <button
+              type="button"
+              onClick={() => setCancelModalOpen(true)}
+              className="px-3 py-2 bg-rose-50 hover:bg-rose-100 active:scale-95 text-rose-800 rounded-2xl text-xs font-extrabold transition-all flex items-center gap-1.5 min-h-[38px] border border-rose-200 shadow-xs"
+            >
+              <AlertTriangle className="w-4 h-4 text-rose-600" />
+              <span>Cancelar clase</span>
+            </button>
+          )}
+
           {/* Botón Profesora Acompañante */}
-          <button
-            onClick={openAssistantModal}
-            className="px-3 py-2 bg-pink-100 hover:bg-pink-200 active:scale-95 text-pink-900 rounded-2xl text-xs font-extrabold transition-all flex items-center gap-1.5 min-h-[38px] border border-pink-200 shadow-xs"
-          >
-            <UserPlus className="w-4 h-4 text-pink-700" />
-            <span>Profesora Acompañante</span>
-          </button>
+          {!activeCancellation && (
+            <button
+              onClick={openAssistantModal}
+              className="px-3 py-2 bg-pink-100 hover:bg-pink-200 active:scale-95 text-pink-900 rounded-2xl text-xs font-extrabold transition-all flex items-center gap-1.5 min-h-[38px] border border-pink-200 shadow-xs"
+            >
+              <UserPlus className="w-4 h-4 text-pink-700" />
+              <span>Profesora Acompañante</span>
+            </button>
+          )}
 
           {/* Botón Alumna de Recuperatorio */}
-          <button
-            onClick={openMakeupModal}
-            className="px-3 py-2 bg-purple-100 hover:bg-purple-200 active:scale-95 text-purple-900 rounded-2xl text-xs font-extrabold transition-all flex items-center gap-1.5 min-h-[38px] border border-purple-200"
-          >
-            <Plus className="w-4 h-4 text-purple-700" />
-            <span>Alumna Recuperatorio</span>
-          </button>
-
-          {presentCount > 0 && onNavigateToPickups && (
+          {!activeCancellation && !activeRecoveryId && (
             <button
-              onClick={onNavigateToPickups}
+              onClick={openMakeupModal}
+              className="px-3 py-2 bg-purple-100 hover:bg-purple-200 active:scale-95 text-purple-900 rounded-2xl text-xs font-extrabold transition-all flex items-center gap-1.5 min-h-[38px] border border-purple-200"
+            >
+              <Plus className="w-4 h-4 text-purple-700" />
+              <span>Alumna Recuperatorio</span>
+            </button>
+          )}
+
+          {/* Retiros: en clase normal igual que siempre; en recuperación SOLO si el turno es 16:45 a 18 */}
+          {!activeCancellation && presentCount > 0 && onNavigateToPickups && (!activeRecoveryId || data?.pickupEnabled) && (
+            <button
+              onClick={() =>
+                onNavigateToPickups(
+                  activeRecoveryId && data
+                    ? { date: data.date, shift: data.shift, cancellationId: activeRecoveryId }
+                    : undefined
+                )
+              }
               className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white rounded-2xl text-xs font-bold shadow-md shadow-emerald-200 transition-all flex items-center gap-1.5 min-h-[38px]"
             >
               <UserCheck className="w-4 h-4" />
@@ -456,6 +738,27 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
           )}
         </div>
       </div>
+
+      {/* Tarjeta de Clase Cancelada (reemplaza la lista de marcado si el turno/fecha fue cancelado) */}
+      {!activeRecoveryId && activeCancellation && (
+        <ClassCancellationCard
+          cancellation={activeCancellation}
+          isSuperAdmin={isSuperAdmin}
+          onReschedule={(c) => setRescheduleTarget(c)}
+          onRestore={(c) => setRestoreTarget(c)}
+          onOpenRecoveryAttendance={(c) => setActiveRecoveryId(c.id)}
+          onOpenRecoveryPickups={(c) =>
+            onNavigateToPickups?.({
+              date: c.rescheduledDate || undefined,
+              shift: c.originalShift,
+              cancellationId: c.id,
+            })
+          }
+          onCopiedWhatsApp={() =>
+            setToast({ message: 'Aviso copiado para pegar en WhatsApp.', type: 'success' })
+          }
+        />
+      )}
 
       {/* Lista de Profesoras Acompañantes / Ayudantes Registradas */}
       {assistants.length > 0 && (
@@ -482,7 +785,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
       )}
 
       {/* Lista de Alumnas */}
-      {loading && !data ? (
+      {!activeRecoveryId && activeCancellation ? null : loading && !data ? (
         <div className="flex flex-col items-center justify-center min-h-[200px] text-slate-500">
           <RefreshCw className="w-8 h-8 animate-spin text-purple-600 mb-2" />
           <p className="font-semibold text-xs sm:text-sm">Cargando asistencia ({shift})...</p>
@@ -502,8 +805,10 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
       ) : (
         <div className="grid grid-cols-1 gap-3">
           {filteredStudents.map((item) => {
-            const { student, status, isMakeup, makeupShift } = item;
-            const isActuallyMakeup = Boolean(isMakeup) || (Boolean(student) && !studentAttendsShift(student, shift, selectedDate));
+            const { student, status, isMakeup, makeupShift, rsvpResponse } = item;
+            const isActuallyMakeup = activeRecoveryId
+              ? false
+              : Boolean(isMakeup) || (Boolean(student) && !studentAttendsShift(student, shift, selectedDate));
             const isSaving = savingId === student.id;
 
             return (
@@ -531,6 +836,16 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
                       {status === 'PENDING' && (
                         <span className="bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-black px-2 py-0.5 rounded-full uppercase tracking-wider">
                           🟡 Recuperatorio Pendiente
+                        </span>
+                      )}
+                      {activeRecoveryId && rsvpResponse === 'YES' && (
+                        <span className="bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-black px-2 py-0.5 rounded-full">
+                          ✓ Confirmó asistencia
+                        </span>
+                      )}
+                      {activeRecoveryId && rsvpResponse === 'NO' && (
+                        <span className="bg-rose-100 text-rose-800 border border-rose-200 text-[10px] font-black px-2 py-0.5 rounded-full">
+                          ✕ Avisó que no viene
                         </span>
                       )}
                     </div>
@@ -750,6 +1065,41 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
           </div>
         </div>
       )}
+      {/* Modales de Cancelación, Reprogramación y Restauración */}
+      <CancelClassModal
+        open={cancelModalOpen}
+        date={selectedDate}
+        shift={shift}
+        affectedStudentsCount={data?.students.length || 0}
+        alreadyMarkedCount={presentCount + absentCount}
+        isSubmitting={submittingCancellation}
+        onClose={() => setCancelModalOpen(false)}
+        onConfirm={handleConfirmCancelClass}
+      />
+
+      <RescheduleClassModal
+        open={Boolean(rescheduleTarget)}
+        cancellation={rescheduleTarget}
+        isSubmitting={submittingCancellation}
+        onClose={() => setRescheduleTarget(null)}
+        onConfirm={handleConfirmReschedule}
+      />
+
+      <ConfirmModal
+        isOpen={Boolean(restoreTarget)}
+        title="¿Restaurar esta clase?"
+        message={
+          restoreTarget
+            ? `Se reactivará la clase del ${formatDateNiceAR(restoreTarget.originalDate)} (${restoreTarget.originalShift}) y se notificará por Push a las familias que la clase se dicta con normalidad.`
+            : ''
+        }
+        confirmText="Sí, restaurar clase"
+        cancelText="Volver"
+        isLoading={submittingCancellation}
+        onConfirm={handleConfirmRestore}
+        onClose={() => setRestoreTarget(null)}
+      />
+
       {/* Toast Notificación */}
       {toast && (
         <ToastNotification

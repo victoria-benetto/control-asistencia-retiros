@@ -74,6 +74,7 @@ export interface AttendanceRecord {
   date: string;
   shift?: string;
   status: 'PRESENT' | 'ABSENT' | 'PENDING';
+  classCancellationId?: string | null;
   isMakeup?: boolean;
   makeupShift?: string;
   createdAt?: string;
@@ -92,6 +93,8 @@ export interface TodayStudentAttendance {
   isMakeup?: boolean;
   makeupShift?: string;
   date: string;
+  classCancellationId?: string | null;
+  rsvpResponse?: RsvpResponse | null;
   recordedBy: { fullName: string; dni: string } | null;
   pickups: PickupRecord[];
 }
@@ -177,4 +180,100 @@ export interface FixedExpense {
     fullName: string;
     dni?: string;
   };
+}
+
+export type ClassCancellationStatus =
+  | 'PENDING_RESCHEDULE'
+  | 'RESCHEDULED'
+  | 'COMPLETED'
+  | 'NO_RECOVERY'
+  | 'RESTORED';
+
+export type RsvpResponse = 'YES' | 'NO';
+
+export interface RsvpSummary {
+  totalInvited: number;
+  respondedCount: number;
+  yesCount: number;
+  noCount: number;
+  pendingCount: number;
+  yesPercent: number;
+  noPercent: number;
+}
+
+export interface PushDispatchStats {
+  sent: number;
+  failed: number;
+  totalStudents: number;
+  studentsWithPush: number;
+  withoutPush: number;
+  sentAt: string;
+}
+
+export interface StudentRsvpLite {
+  id: string;
+  firstName: string;
+  lastName: string;
+  dni?: string;
+  phone?: string | null;
+  respondedAt?: string;
+}
+
+export interface ClassCancellationAdmin {
+  id: string;
+  originalDate: string;
+  originalShift: string;
+  status: ClassCancellationStatus;
+  reason: string;
+  cancelledAt: string;
+  cancelledBy?: { id: string; fullName: string; dni: string } | null;
+  rescheduledDate?: string | null;
+  rescheduledStartTime?: string | null;
+  rescheduledEndTime?: string | null;
+  rescheduledNotes?: string | null;
+  rescheduledAt?: string | null;
+  rescheduledBy?: { id: string; fullName: string; dni: string } | null;
+  restoredAt?: string | null;
+  restoredBy?: { id: string; fullName: string; dni: string } | null;
+  cancelPushStats?: PushDispatchStats | null;
+  reschedulePushStats?: PushDispatchStats | null;
+  pickupEnabled: boolean;
+  affectedCount: number;
+  withoutPushStudents: StudentRsvpLite[];
+  isVotingOpen: boolean;
+  votingClosesAt?: string | null;
+  votingClosesAtLabel?: string | null;
+  rsvpSummary: RsvpSummary;
+  rsvpDetails: {
+    yes: StudentRsvpLite[];
+    no: StudentRsvpLite[];
+    pending: StudentRsvpLite[];
+  };
+  recoveryAttendanceStats: {
+    present: number;
+    absent: number;
+    totalMarked: number;
+  };
+  releasedPendingMakeupsCount?: number;
+}
+
+export interface ClassCancellationParent {
+  id: string;
+  originalDate: string;
+  originalShift: string;
+  status: ClassCancellationStatus;
+  reason: string;
+  cancelledAt: string;
+  rescheduledDate?: string | null;
+  rescheduledStartTime?: string | null;
+  rescheduledEndTime?: string | null;
+  rescheduledNotes?: string | null;
+  rescheduledAt?: string | null;
+  pickupEnabled: boolean;
+  myResponse: RsvpResponse | null;
+  myRespondedAt?: string | null;
+  isVotingOpen: boolean;
+  votingClosesAt?: string | null;
+  votingClosesAtLabel?: string | null;
+  rsvpSummary: RsvpSummary;
 }

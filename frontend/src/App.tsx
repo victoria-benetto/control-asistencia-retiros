@@ -27,6 +27,12 @@ export function App() {
   const [activeTab, setActiveTab] = useState<string>('attendance');
   const [selectedShift, setSelectedShift] = useState<string>(() => getDefaultShiftForDate());
   const [selectedPaymentStudentId, setSelectedPaymentStudentId] = useState<string | undefined>(undefined);
+  const [pendingRecoveryAttendanceId, setPendingRecoveryAttendanceId] = useState<string | null>(null);
+  const [pendingRecoveryPickup, setPendingRecoveryPickup] = useState<{
+    date?: string;
+    shift?: string;
+    cancellationId?: string;
+  } | null>(null);
 
   // Restaurar sesión persistente al abrir la aplicación
   useEffect(() => {
@@ -135,7 +141,13 @@ export function App() {
               shift={selectedShift}
               user={currentUser}
               onShiftChange={(newShift) => setSelectedShift(newShift)}
-              onNavigateToPickups={() => handleSelectAdminTab('pickups')}
+              initialRecoveryCancellationId={pendingRecoveryAttendanceId}
+              onClearInitialRecovery={() => setPendingRecoveryAttendanceId(null)}
+              onNavigateToPickups={(options) => {
+                if (options?.shift) setSelectedShift(options.shift);
+                if (options) setPendingRecoveryPickup(options);
+                handleSelectAdminTab('pickups');
+              }}
             />
           )}
 
@@ -144,13 +156,26 @@ export function App() {
               shift={selectedShift}
               user={currentUser}
               onShiftChange={(newShift) => setSelectedShift(newShift)}
+              initialDate={pendingRecoveryPickup?.date || null}
+              initialRecoveryCancellationId={pendingRecoveryPickup?.cancellationId || null}
+              onClearInitialRecovery={() => setPendingRecoveryPickup(null)}
             />
           )}
 
           {activeTab === 'history' && (
             <HistoryView
               shift={selectedShift}
+              user={currentUser}
               onShiftChange={(newShift) => setSelectedShift(newShift)}
+              onOpenRecoveryAttendance={(cancellationId) => {
+                setPendingRecoveryAttendanceId(cancellationId);
+                handleSelectAdminTab('attendance');
+              }}
+              onOpenRecoveryPickups={(options) => {
+                if (options.shift) setSelectedShift(options.shift);
+                setPendingRecoveryPickup(options);
+                handleSelectAdminTab('pickups');
+              }}
             />
           )}
 

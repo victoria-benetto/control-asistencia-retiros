@@ -11,10 +11,11 @@ import {
   AlertCircle,
   Sparkles,
 } from 'lucide-react';
-import { Student, AttendanceRecord } from '../../types';
+import { Student, AttendanceRecord, ClassCancellationParent, RsvpResponse } from '../../types';
 import { PaymentReminderInfo } from '../../utils/paymentNotifications';
 import { isStudentMakeupDisabled, getMakeupWindowStartDate } from '../../utils/plans';
 import { ParentTab } from './BottomNav';
+import { ClassCancellationBanner } from './ClassCancellationBanner';
 
 interface HomeTabProps {
   student: Student & {
@@ -34,6 +35,9 @@ interface HomeTabProps {
     label: string;
     badgeClass: string;
   };
+  classCancellations?: ClassCancellationParent[];
+  onVoteRecovery?: (cancellationId: string, response: RsvpResponse) => Promise<void>;
+  votingCancellationId?: string | null;
 }
 
 export const HomeTab: React.FC<HomeTabProps> = ({
@@ -48,6 +52,9 @@ export const HomeTab: React.FC<HomeTabProps> = ({
   notificationPermission,
   onRequestNotification,
   currentStatusInfo,
+  classCancellations = [],
+  onVoteRecovery,
+  votingCancellationId,
 }) => {
   // Iniciales para el avatar
   const initials = useMemo(() => {
@@ -136,6 +143,15 @@ export const HomeTab: React.FC<HomeTabProps> = ({
 
   return (
     <div className="space-y-6">
+      {/* Avisos de Clases Canceladas y Reprogramadas con Votación Sí/No */}
+      {classCancellations.length > 0 && onVoteRecovery && (
+        <ClassCancellationBanner
+          cancellations={classCancellations}
+          onVote={onVoteRecovery}
+          votingId={votingCancellationId}
+        />
+      )}
+
       {/* Banner de Recordatorio de Vencimiento de Cuota (Día 9 y 10) */}
       {reminderInfo && (
         <section

@@ -3,6 +3,7 @@ import { prisma } from '../utils/prisma';
 import { getTodayDateString, getTodayDayName } from '../utils/date';
 import { OFFICIAL_SHIFTS } from './student.routes';
 import { studentAttendsShift, isMakeupDisabledShift, isStudentMakeupDisabled, getMakeupWindowStartDate } from '../utils/plans';
+import { isPickupEnabledForShift } from '../utils/classCancellations';
 import {
   AuthenticatedRequest,
   requireAuth,
@@ -34,9 +35,122 @@ const router = Router();
 router.get('/today', requireAdminOrSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
   const selectedDate = (req.query.date as string) || getTodayDateString();
   const todayDayName = getTodayDayName();
-  const targetShift = (req.query.shift as string) || (new Date(`${selectedDate}T12:00:00`).getDay() === 2 || new Date(`${selectedDate}T12:00:00`).getDay() === 4 ? 'Martes y Jueves de 16 a 18' : OFFICIAL_SHIFTS[0]);
+  const cancellationIdQuery = typeof req.query.cancellationId === 'string' && req.query.cancellationId.trim()
+    ? req.query.cancellationId.trim()
+    : null;
+  let targetShift = (req.query.shift as string) || (new Date(`${selectedDate}T12:00:00`).getDay() === 2 || new Date(`${selectedDate}T12:00:00`).getDay() === 4 ? 'Martes y Jueves de 16 a 18' : OFFICIAL_SHIFTS[0]);
 
   try {
+    // Modo clase reprogramada (recuperación grupal): carga exactamente las alumnas afectadas + sus respuestas RSVP
+    if (cancellationIdQuery) {
+      const recoveryClass = await prisma.classCancellation.findUnique({
+        where: { id: cancellationIdQuery },
+        include: {
+          rsvps: { select: { studentId: true, response: true, respondedAt: true } },
+        },
+      });
+
+      if (!recoveryClass || recoveryClass.status === 'RESTORED' || !recoveryClass.rescheduledDate) {
+        return res.status(404).json({ error: 'Clase reprogramada no encontrada.' });
+      }
+
+      const recoveryDate = recoveryClass.rescheduledDate;
+      targetShift = recoveryClass.originalShift;
+
+      const snapshotIds = Array.isArray(recoveryClass.affectedStudentIds)
+        ? (recoveryClass.affectedStudentIds as unknown[]).filter((x): x is string => typeof x === 'string')
+        : [];
+
+      let affectedStudents = snapshotIds.length > 0
+        ? await prisma.student.findMany({
+            where: { id: { in: snapshotIds } },
+            include: { authorizedPeople: true },
+            orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }],
+          })
+        : [];
+
+      if (affectedStudents.length === 0) {
+        const candidates = await prisma.student.findMany({
+          where: {
+            status: 'ACTIVE',
+            OR: [{ shift: targetShift }, { plan: { not: null } }],
+          },
+          include: { authorizedPeople: true },
+          orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }],
+        });
+        affectedStudents = candidates.filter((s) => studentAttendsShift(s, targetShift, recoveryClass.originalDate));
+      }
+
+      const existingAttendances = await prisma.attendanceRecord.findMany({
+        where: {
+          date: recoveryDate,
+          OR: [{ classCancellationId: recoveryClass.id }, { shift: targetShift }],
+        },
+        include: {
+          student: { include: { authorizedPeople: true } },
+          recordedBy: { select: { fullName: true, dni: true } },
+          pickups: {
+            include: {
+              authorizedPerson: true,
+              recordedBy: { select: { fullName: true, dni: true } },
+            },
+          },
+        },
+      });
+
+      const attendanceMap = new Map(existingAttendances.map((r) => [r.studentId, r]));
+      const rsvpMap = new Map(recoveryClass.rsvps.map((r) => [r.studentId, r.response]));
+
+      const result = affectedStudents.map((student) => {
+        const record = attendanceMap.get(student.id);
+        return {
+          student,
+          attendanceId: record?.id || null,
+          status: record?.status || null,
+          isMakeup: false,
+          makeupShift: null as string | null,
+          classCancellationId: recoveryClass.id,
+          rsvpResponse: (rsvpMap.get(student.id) as 'YES' | 'NO') || null,
+          date: recoveryDate,
+          recordedBy: record?.recordedBy || null,
+          pickups: record?.pickups || [],
+        };
+      });
+
+      let assistants: any[] = [];
+      try {
+        assistants = await prisma.shiftAssistant.findMany({
+          where: { date: recoveryDate, shift: targetShift },
+          include: { teacher: { select: { id: true, fullName: true, dni: true } } },
+          orderBy: { createdAt: 'asc' },
+        });
+      } catch {
+        assistants = [];
+      }
+
+      return res.json({
+        date: recoveryDate,
+        shift: targetShift,
+        todayDayName,
+        students: result,
+        assistants,
+        isRecoverySession: true,
+        pickupEnabled: isPickupEnabledForShift(targetShift),
+        activeRecoveryCancellation: {
+          id: recoveryClass.id,
+          originalDate: recoveryClass.originalDate,
+          originalShift: recoveryClass.originalShift,
+          status: recoveryClass.status,
+          reason: recoveryClass.reason,
+          rescheduledDate: recoveryClass.rescheduledDate,
+          rescheduledStartTime: recoveryClass.rescheduledStartTime,
+          rescheduledEndTime: recoveryClass.rescheduledEndTime,
+          rescheduledNotes: recoveryClass.rescheduledNotes,
+          pickupEnabled: isPickupEnabledForShift(recoveryClass.originalShift),
+        },
+      });
+    }
+
     // Alumnas del turno (ACTIVE): legado por turno fijo, o con plan según su cronograma por día
     const candidateStudents = await prisma.student.findMany({
       where: {
@@ -126,12 +240,64 @@ router.get('/today', requireAdminOrSuperAdmin, async (req: AuthenticatedRequest,
       assistants = [];
     }
 
+    // Buscar cancelación activa para esta fecha/turno y recuperaciones agendadas para esta fecha
+    let cancellationForDateShift: any = null;
+    let recoveryCancellationsForDate: any[] = [];
+    try {
+      const [foundCancel, foundRecoveries] = await Promise.all([
+        prisma.classCancellation.findFirst({
+          where: {
+            originalDate: selectedDate,
+            originalShift: targetShift,
+            status: { not: 'RESTORED' },
+          },
+          select: {
+            id: true,
+            originalDate: true,
+            originalShift: true,
+            status: true,
+            reason: true,
+            rescheduledDate: true,
+            rescheduledStartTime: true,
+            rescheduledEndTime: true,
+          },
+        }),
+        prisma.classCancellation.findMany({
+          where: {
+            rescheduledDate: selectedDate,
+            status: { in: ['RESCHEDULED', 'COMPLETED'] },
+          },
+          select: {
+            id: true,
+            originalDate: true,
+            originalShift: true,
+            status: true,
+            reason: true,
+            rescheduledDate: true,
+            rescheduledStartTime: true,
+            rescheduledEndTime: true,
+          },
+          orderBy: { rescheduledStartTime: 'asc' },
+        }),
+      ]);
+      cancellationForDateShift = foundCancel;
+      recoveryCancellationsForDate = foundRecoveries.map((r) => ({
+        ...r,
+        pickupEnabled: isPickupEnabledForShift(r.originalShift),
+      }));
+    } catch {
+      cancellationForDateShift = null;
+      recoveryCancellationsForDate = [];
+    }
+
     return res.json({
       date: selectedDate,
       shift: targetShift,
       todayDayName,
       students: result,
       assistants,
+      cancellation: cancellationForDateShift,
+      recoveryCancellations: recoveryCancellationsForDate,
     });
   } catch (error) {
     console.warn('⚠️ Base de datos inaccesible en /attendance/today, usando fallback:', error);
@@ -180,7 +346,7 @@ router.get('/today', requireAdminOrSuperAdmin, async (req: AuthenticatedRequest,
  */
 router.post('/', requireAdminOrSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { studentId, status, date, isMakeup, makeupShift, shift, recordedByAdminId } = req.body;
+    const { studentId, status, date, isMakeup, makeupShift, shift, recordedByAdminId, classCancellationId } = req.body;
     const targetDate = date || getTodayDateString();
 
     if (!studentId || !['PRESENT', 'ABSENT', 'PENDING'].includes(status)) {
@@ -189,10 +355,13 @@ router.post('/', requireAdminOrSuperAdmin, async (req: AuthenticatedRequest, res
 
     const student = await prisma.student.findUnique({ where: { id: studentId } });
     const targetShift = shift || (isMakeup ? makeupShift : student?.shift) || '';
+    const linkedCancellationId = typeof classCancellationId === 'string' && classCancellationId.trim()
+      ? classCancellationId.trim()
+      : null;
 
-    // Solo es recuperatorio si asiste a un turno o día DISTINTO a su cronograma habitual
+    // Solo es recuperatorio individual si NO es una clase de recuperación grupal y asiste fuera de su cronograma habitual
     const isHabitual = Boolean(student && studentAttendsShift(student, targetShift, targetDate));
-    const isActuallyMakeup = Boolean(isMakeup) && !isHabitual;
+    const isActuallyMakeup = linkedCancellationId ? false : (Boolean(isMakeup) && !isHabitual);
     const finalMakeupShift = isActuallyMakeup ? (makeupShift || targetShift) : null;
 
     const record = await prisma.attendanceRecord.upsert({
@@ -208,6 +377,7 @@ router.post('/', requireAdminOrSuperAdmin, async (req: AuthenticatedRequest, res
         isMakeup: isActuallyMakeup,
         makeupShift: finalMakeupShift,
         recordedByAdminId: recordedByAdminId || null,
+        ...(linkedCancellationId ? { classCancellationId: linkedCancellationId } : {}),
       },
       create: {
         studentId,
@@ -217,12 +387,21 @@ router.post('/', requireAdminOrSuperAdmin, async (req: AuthenticatedRequest, res
         isMakeup: isActuallyMakeup,
         makeupShift: finalMakeupShift,
         recordedByAdminId: recordedByAdminId || null,
+        ...(linkedCancellationId ? { classCancellationId: linkedCancellationId } : {}),
       },
       include: {
         student: true,
         recordedBy: { select: { fullName: true } },
       },
     });
+
+    // Al registrar asistencia de una clase reprogramada, marcar automáticamente la recuperación como COMPLETED
+    if (linkedCancellationId && (status === 'PRESENT' || status === 'ABSENT')) {
+      await prisma.classCancellation.updateMany({
+        where: { id: linkedCancellationId, status: 'RESCHEDULED' },
+        data: { status: 'COMPLETED' },
+      });
+    }
 
     return res.json(record);
   } catch (error) {

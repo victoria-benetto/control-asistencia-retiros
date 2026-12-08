@@ -4,6 +4,28 @@ Memoria persistente del proyecto para seguimiento de arquitectura, decisiones y 
 
 ---
 
+## 📅 Gestión de Clases Canceladas, Reprogramación Grupal y Votación Anónima Sí/No (Rama `develop` · Esquema `dev`)
+**Fecha**: 8 de Diciembre 2026
+**Hitos completados**:
+1. **Modelo de Datos y Trazabilidad (`backend/prisma/schema.prisma`, `backend/prisma/apply_class_cancellations_ddl.ts`, `backend/prisma/apply_rls.ts`)**:
+   - Nuevas tablas `ClassCancellation` (con estados `PENDING_RESCHEDULE`, `RESCHEDULED`, `COMPLETED`, `NO_RECOVERY`, `RESTORED`, snapshot de alumnas afectadas y estadísticas de Push) y `ClassRecoveryRsvp` (`YES`/`NO` único por alumna y cancelación).
+   - Enlace opcional `AttendanceRecord.classCancellationId` para vincular asistencias de recuperación grupal (sin marcar ausencias en el día cancelado ni impactar cuotas o recuperatorios individuales).
+   - DDL idempotente aplicado exclusivamente en esquema `dev` de Supabase con RLS habilitado.
+2. **API REST, Reglas de Negocio y Web Push (`backend/src/utils/classCancellations.ts`, `backend/src/routes/classCancellation.routes.ts`, `attendance.routes.ts`, `pickup.routes.ts`)**:
+   - **Permisos estrictos**: cancelar (`POST /api/class-cancellations`), reprogramar (`PATCH /:id/reschedule`) y restaurar (`PATCH /:id/restore`) protegidos con `requireSuperAdmin`.
+   - **Notificaciones automáticas**: Web Push inmediato al cancelar, reprogramar o restaurar + liberación automática de recuperatorios individuales `PENDING` agendados justo en la clase cancelada.
+   - **Votación anónima Sí/No (`POST /:id/rsvp`, `GET /student/:studentId`)**: cierra automáticamente **1 hora antes** del horario de inicio (hora Argentina UTC-3) validado en backend y frontend; porcentajes calculados estrictamente sobre quienes respondieron; privacidad total para familias (nunca expone nombres ni IDs de otras alumnas; el detalle con nombres solo se expone a admin/profes).
+   - **Regla de Retiros en Recuperación**: el registro de retiros en clases reprogramadas está habilitado exclusivamente para el turno `Lunes, miércoles y viernes de 16:45 a 18` (validado en UI y en `POST /api/pickups`).
+3. **Pantallas Mobile-First (`AttendanceView.tsx`, `PickupsView.tsx`, `HistoryView.tsx`, `ClassCancellationModals.tsx`, `ClassCancellationCard.tsx`, `ClassCancellationBanner.tsx`, `HomeTab.tsx`, `AttendanceTab.tsx`)**:
+   - Botón `Cancelar clase` exclusivo para `SUPER_ADMIN`, modal en 1 paso (motivo, modalidad y reprogramación opcional), tarjeta de trazabilidad con reporte Push + lista de familias sin Push + botón `Copiar aviso WhatsApp`, modo asistencia de recuperación con badges de confirmación RSVP, y pestaña de auditoría `Clases Canceladas` en Historial.
+   - Portal de Familias con banner persistente en `Inicio` (botones Sí/No abiertos hasta 1h antes, bloqueo automático en solo lectura pasada la hora, barras anónimas de resultados) e historial de clases canceladas en `Asistencias`.
+4. **Verificación de Calidad**:
+   - **Backend**: `71/71` tests pasando (`9/9` suites sobre `schema=dev`, incluyendo `class_cancellations.spec.ts`) + `tsc` con 0 errores.
+   - **Frontend**: `72/72` tests pasando (`7/7` suites, incluyendo `class_cancellations.spec.tsx`) + `tsc && vite build` con 0 errores.
+- **Próximos pasos**: Validar el flujo completo en local / Vercel Preview (`develop` + `schema=dev`). Antes de autorizar pase a `main`, aplicar el DDL equivalente en `schema=public` de Supabase.
+
+---
+
 ## 🔒 Blindaje Integral Anti-Manipulación por Consola, RBAC/IDOR, Scrypt, Rate Limiting y CORS (Rama `develop`)
 **Fecha**: 8 de Diciembre 2026
 **Hitos completados**:

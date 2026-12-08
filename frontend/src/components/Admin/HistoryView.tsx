@@ -1,15 +1,33 @@
-import { ToastNotification } from '../Common/ConfirmModal';
+import { ConfirmModal, ToastNotification } from '../Common/ConfirmModal';
 import React, { useState, useEffect } from 'react';
-import { History, Calendar, CheckCircle2, XCircle, ShieldCheck, Search, RefreshCw, Clock, Layers, UserCheck, X } from 'lucide-react';
-import { getAttendanceHistory, getShiftAssistants } from '../../services/api';
-import { AttendanceRecord, OFFICIAL_SHIFTS, ShiftAssistant } from '../../types';
+import { History, Calendar, CheckCircle2, XCircle, ShieldCheck, Search, RefreshCw, Clock, Layers, UserCheck, X, AlertTriangle } from 'lucide-react';
+import {
+  getAttendanceHistory,
+  getShiftAssistants,
+  getClassCancellations,
+  rescheduleClassCancellation,
+  restoreClassCancellation,
+} from '../../services/api';
+import { AttendanceRecord, OFFICIAL_SHIFTS, ShiftAssistant, AdminUser, ClassCancellationAdmin } from '../../types';
+import { ClassCancellationCard } from './ClassCancellationCard';
+import { RescheduleClassModal, formatDateNiceAR } from './ClassCancellationModals';
 
 interface HistoryViewProps {
   shift: string;
+  user?: AdminUser;
   onShiftChange?: (newShift: string) => void;
+  onOpenRecoveryAttendance?: (cancellationId: string) => void;
+  onOpenRecoveryPickups?: (options: { date?: string; shift?: string; cancellationId?: string }) => void;
 }
 
-export const HistoryView: React.FC<HistoryViewProps> = ({ shift: initialShift, onShiftChange }) => {
+export const HistoryView: React.FC<HistoryViewProps> = ({
+  shift: initialShift,
+  user,
+  onShiftChange,
+  onOpenRecoveryAttendance,
+  onOpenRecoveryPickups,
+}) => {
+  const isSuperAdmin = user?.role === 'SUPER_ADMIN';
   // Fecha actual en formato YYYY-MM-DD
   const getTodayISO = () => {
     const today = new Date();
@@ -27,6 +45,34 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ shift: initialShift, o
   const [selectedShift, setSelectedShift] = useState<string>(initialShift || 'ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'PRESENT' | 'ABSENT'>('ALL');
   const [toast, setToast] = useState<{ message: string; type?: 'success' | 'error' | 'info' } | null>(null);
+  const [historyMode, setHistoryMode] = useState<'ATTENDANCE' | 'CANCELLATIONS'>('ATTENDANCE');
+  const [cancellations, setCancellations] = useState<ClassCancellationAdmin[]>([]);
+  const [loadingCancellations, setLoadingCancellations] = useState(false);
+  const [cancellationFilter, setCancellationFilter] = useState<string>('ALL');
+  const [rescheduleTarget, setRescheduleTarget] = useState<ClassCancellationAdmin | null>(null);
+  const [restoreTarget, setRestoreTarget] = useState<ClassCancellationAdmin | null>(null);
+  const [submittingCancelAction, setSubmittingCancelAction] = useState(false);
+
+  const fetchCancellationsData = async () => {
+    setLoadingCancellations(true);
+    try {
+      const list = await getClassCancellations({
+        status: cancellationFilter === 'ALL' ? undefined : cancellationFilter,
+        includeRestored: cancellationFilter === 'RESTORED',
+      });
+      setCancellations(Array.isArray(list) ? list : []);
+    } catch {
+      setCancellations([]);
+    } finally {
+      setLoadingCancellations(false);
+    }
+  };
+
+  useEffect(() => {
+    if (historyMode === 'CANCELLATIONS') {
+      fetchCancellationsData();
+    }
+  }, [historyMode, cancellationFilter]);
 
   const fetchHistoryData = async () => {
     setLoading(true);
@@ -125,14 +171,112 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ shift: initialShift, o
           </div>
 
           <button
-            onClick={fetchHistoryData}
+            onClick={() => (historyMode === 'CANCELLATIONS' ? fetchCancellationsData() : fetchHistoryData())}
             className="self-start sm:self-center px-3.5 py-2 bg-white/10 hover:bg-white/20 active:scale-95 text-white rounded-2xl font-bold text-xs transition-all flex items-center gap-1.5 min-h-[38px]"
           >
             <RefreshCw className="w-4 h-4" />
             <span>Actualizar</span>
           </button>
         </div>
+
+        {/* Pestañas de Historial */}
+        <div className="grid grid-cols-2 gap-2 pt-2 border-t border-white/15">
+          <button
+            type="button"
+            onClick={() => setHistoryMode('ATTENDANCE')}
+            className={`px-3 py-2 rounded-2xl text-xs font-extrabold transition-all flex items-center justify-center gap-1.5 ${
+              historyMode === 'ATTENDANCE'
+                ? 'bg-white text-purple-900 shadow-sm'
+                : 'bg-white/10 text-purple-100 hover:bg-white/20'
+            }`}
+          >
+            <History className="w-3.5 h-3.5" />
+            <span>Asistencias y Retiros</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setHistoryMode('CANCELLATIONS')}
+            className={`px-3 py-2 rounded-2xl text-xs font-extrabold transition-all flex items-center justify-center gap-1.5 ${
+              historyMode === 'CANCELLATIONS'
+                ? 'bg-white text-purple-900 shadow-sm'
+                : 'bg-white/10 text-purple-100 hover:bg-white/20'
+            }`}
+          >
+            <AlertTriangle className="w-3.5 h-3.5" />
+            <span>Clases Canceladas</span>
+          </button>
+        </div>
       </div>
+
+      {historyMode === 'CANCELLATIONS' ? (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-1.5 bg-white p-3 rounded-3xl border border-slate-200 shadow-xs">
+            {[
+              { id: 'ALL', label: 'Activas / Todas' },
+              { id: 'PENDING_RESCHEDULE', label: '⏳ Pendientes' },
+              { id: 'RESCHEDULED', label: '📅 Reprogramadas' },
+              { id: 'COMPLETED', label: '✅ Completadas' },
+              { id: 'NO_RECOVERY', label: '🚫 Sin recuperación' },
+              { id: 'RESTORED', label: '↩️ Restauradas' },
+            ].map((chip) => (
+              <button
+                key={chip.id}
+                type="button"
+                onClick={() => setCancellationFilter(chip.id)}
+                className={`px-3 py-1.5 rounded-2xl text-xs font-extrabold transition-all ${
+                  cancellationFilter === chip.id
+                    ? 'bg-purple-700 text-white shadow-xs'
+                    : 'bg-slate-100 text-slate-600 hover:bg-purple-50 hover:text-purple-800'
+                }`}
+              >
+                {chip.label}
+              </button>
+            ))}
+          </div>
+
+          {loadingCancellations ? (
+            <div className="flex flex-col items-center justify-center min-h-[180px] text-slate-500">
+              <RefreshCw className="w-7 h-7 animate-spin text-purple-600 mb-2" />
+              <p className="text-xs font-semibold">Cargando historial de clases canceladas...</p>
+            </div>
+          ) : cancellations.length === 0 ? (
+            <div className="bg-white rounded-3xl p-8 text-center border border-slate-200 shadow-xs">
+              <p className="text-sm font-bold text-slate-600">
+                No hay clases canceladas registradas en esta categoría.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {cancellations.map((c) => (
+                <ClassCancellationCard
+                  key={c.id}
+                  cancellation={c}
+                  isSuperAdmin={Boolean(isSuperAdmin)}
+                  onReschedule={(item) => setRescheduleTarget(item)}
+                  onRestore={(item) => setRestoreTarget(item)}
+                  onOpenRecoveryAttendance={
+                    onOpenRecoveryAttendance ? (item) => onOpenRecoveryAttendance(item.id) : undefined
+                  }
+                  onOpenRecoveryPickups={
+                    onOpenRecoveryPickups
+                      ? (item) =>
+                          onOpenRecoveryPickups({
+                            date: item.rescheduledDate || undefined,
+                            shift: item.originalShift,
+                            cancellationId: item.id,
+                          })
+                      : undefined
+                  }
+                  onCopiedWhatsApp={() =>
+                    setToast({ message: 'Aviso copiado para pegar en WhatsApp.', type: 'success' })
+                  }
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      ) : (
+        <>
 
       {/* DISPOSICIÓN MOBILE PRIMARIA (De arriba a abajo estricto) */}
       <div className="bg-white p-4 sm:p-5 rounded-3xl border border-slate-200 shadow-sm space-y-3 overflow-hidden">
@@ -413,6 +557,57 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ shift: initialShift, o
           })}
         </div>
       )}
+        </>
+      )}
+
+      <RescheduleClassModal
+        open={Boolean(rescheduleTarget)}
+        cancellation={rescheduleTarget}
+        isSubmitting={submittingCancelAction}
+        onClose={() => setRescheduleTarget(null)}
+        onConfirm={async (id, payload) => {
+          setSubmittingCancelAction(true);
+          try {
+            await rescheduleClassCancellation(id, payload);
+            setRescheduleTarget(null);
+            await fetchCancellationsData();
+            setToast({ message: 'Clase reprogramada y notificación enviada.', type: 'success' });
+          } catch (err: any) {
+            setToast({ message: err?.message || 'Error al reprogramar la clase.', type: 'error' });
+          } finally {
+            setSubmittingCancelAction(false);
+          }
+        }}
+      />
+
+      <ConfirmModal
+        isOpen={Boolean(restoreTarget)}
+        title="¿Restaurar esta clase?"
+        message={
+          restoreTarget
+            ? `Se reactivará la clase del ${formatDateNiceAR(restoreTarget.originalDate)} (${restoreTarget.originalShift}) y se notificará a las familias.`
+            : ''
+        }
+        confirmText="Sí, restaurar clase"
+        cancelText="Volver"
+        isLoading={submittingCancelAction}
+        onConfirm={async () => {
+          if (!restoreTarget) return;
+          setSubmittingCancelAction(true);
+          try {
+            await restoreClassCancellation(restoreTarget.id, true);
+            setRestoreTarget(null);
+            await fetchCancellationsData();
+            setToast({ message: 'Clase restaurada con éxito.', type: 'success' });
+          } catch (err: any) {
+            setToast({ message: err?.message || 'Error al restaurar la clase.', type: 'error' });
+          } finally {
+            setSubmittingCancelAction(false);
+          }
+        }}
+        onClose={() => setRestoreTarget(null)}
+      />
+
       {/* Toast Notificación */}
       {toast && (
         <ToastNotification

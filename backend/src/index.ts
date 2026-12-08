@@ -12,6 +12,7 @@ import pickupRoutes from './routes/pickup.routes';
 import paymentRoutes from './routes/payment.routes';
 import expenseRoutes from './routes/expense.routes';
 import notificationRoutes from './routes/notification.routes';
+import classCancellationRoutes from './routes/classCancellation.routes';
 import { securityHeaders } from './utils/auth';
 import { evaluateHealth } from './utils/health';
 
@@ -91,6 +92,7 @@ app.use('/api/pickups', pickupRoutes);
 app.use('/api/payments', paymentRoutes);
 app.use('/api/expenses', expenseRoutes);
 app.use('/api/notifications', notificationRoutes);
+app.use('/api/class-cancellations', classCancellationRoutes);
 
 // Endpoint de estado / salud y prueba real de base de datos
 app.get('/api/health', async (_req, res) => {

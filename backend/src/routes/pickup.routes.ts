@@ -2,6 +2,7 @@ import { Router, Response } from 'express';
 import { prisma } from '../utils/prisma';
 import { getTodayDateString } from '../utils/date';
 import { AuthenticatedRequest, requireAdminOrSuperAdmin } from '../utils/auth';
+import { isPickupEnabledForShift } from '../utils/classCancellations';
 
 const router = Router();
 
@@ -112,10 +113,18 @@ router.post('/', requireAdminOrSuperAdmin, async (req: AuthenticatedRequest, res
 
     const attendance = await prisma.attendanceRecord.findUnique({
       where: { id: attendanceId },
+      include: { classCancellation: { select: { originalShift: true } } },
     });
 
     if (!attendance) {
       return res.status(404).json({ error: 'Registro de asistencia no encontrado.' });
+    }
+
+    // En clases reprogramadas, solo se registran retiros del turno 16:45 a 18
+    if (attendance.classCancellation && !isPickupEnabledForShift(attendance.classCancellation.originalShift)) {
+      return res.status(400).json({
+        error: 'En clases reprogramadas, el registro de retiros solo está habilitado para el turno de 16:45 a 18.',
+      });
     }
 
     if (attendance.status !== 'PRESENT') {

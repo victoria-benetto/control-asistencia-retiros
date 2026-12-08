@@ -1,16 +1,27 @@
 import { ToastNotification } from '../Common/ConfirmModal';
 import React, { useState, useEffect } from 'react';
-import { UserCheck, Clock, CheckCircle2, ShieldCheck, AlertCircle, RefreshCw, Calendar, Search, X, UserPlus } from 'lucide-react';
-import { getTodayAttendance, savePickup } from '../../services/api';
+import { UserCheck, Clock, CheckCircle2, ShieldCheck, AlertCircle, RefreshCw, Calendar, Search, X, UserPlus, Sparkles, ArrowLeft } from 'lucide-react';
+import { getTodayAttendance, savePickup, TodayAttendanceResponse } from '../../services/api';
 import { TodayStudentAttendance, AdminUser, OFFICIAL_SHIFTS, Student } from '../../types';
+import { formatDateNiceAR } from './ClassCancellationModals';
 
 interface PickupsViewProps {
   shift: string;
   user: AdminUser;
   onShiftChange?: (newShift: string) => void;
+  initialDate?: string | null;
+  initialRecoveryCancellationId?: string | null;
+  onClearInitialRecovery?: () => void;
 }
 
-export const PickupsView: React.FC<PickupsViewProps> = ({ shift, user, onShiftChange }) => {
+export const PickupsView: React.FC<PickupsViewProps> = ({
+  shift,
+  user,
+  onShiftChange,
+  initialDate,
+  initialRecoveryCancellationId,
+  onClearInitialRecovery,
+}) => {
   const getTodayISO = () => {
     const today = new Date();
     const year = today.getFullYear();
@@ -19,8 +30,9 @@ export const PickupsView: React.FC<PickupsViewProps> = ({ shift, user, onShiftCh
     return `${year}-${month}-${day}`;
   };
 
-  const [selectedDate, setSelectedDate] = useState<string>(getTodayISO());
-  const [data, setData] = useState<{ date: string; shift: string; students: TodayStudentAttendance[] } | null>(null);
+  const [selectedDate, setSelectedDate] = useState<string>(initialDate || getTodayISO());
+  const [activeRecoveryId, setActiveRecoveryId] = useState<string | null>(initialRecoveryCancellationId || null);
+  const [data, setData] = useState<TodayAttendanceResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedPersonMap, setSelectedPersonMap] = useState<{ [attendanceId: string]: string }>({});
   const [savingId, setSavingId] = useState<string | null>(null);
@@ -93,13 +105,25 @@ export const PickupsView: React.FC<PickupsViewProps> = ({ shift, user, onShiftCh
     }
   };
 
+  useEffect(() => {
+    if (initialDate) setSelectedDate(initialDate);
+    if (initialRecoveryCancellationId) {
+      setActiveRecoveryId(initialRecoveryCancellationId);
+      onClearInitialRecovery?.();
+    }
+  }, [initialDate, initialRecoveryCancellationId]);
+
   const fetchPresentStudents = async () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await getTodayAttendance(shift, selectedDate);
-      // Filtrar únicamente alumnas presentes
-      const presentOnly = res.students.filter((s) => s.status === 'PRESENT');
+      const res = activeRecoveryId
+        ? await getTodayAttendance(shift, selectedDate, activeRecoveryId)
+        : await getTodayAttendance(shift, selectedDate);
+      // En recuperaciones, solo se registran retiros del turno 16:45 a 18
+      const presentOnly = activeRecoveryId && res.pickupEnabled === false
+        ? []
+        : res.students.filter((s) => s.status === 'PRESENT');
       setData({ ...res, students: presentOnly });
     } catch (err) {
       setError('Error al cargar retiros.');
@@ -110,7 +134,7 @@ export const PickupsView: React.FC<PickupsViewProps> = ({ shift, user, onShiftCh
 
   useEffect(() => {
     fetchPresentStudents();
-  }, [shift, selectedDate]);
+  }, [shift, selectedDate, activeRecoveryId]);
 
   const allPresentCount = data?.students.length || 0;
   const pendingCount = data?.students.filter((item) => (!item.pickups || item.pickups.length === 0) && item.student.authorizedPeople && item.student.authorizedPeople.length > 0).length || 0;
@@ -230,7 +254,10 @@ export const PickupsView: React.FC<PickupsViewProps> = ({ shift, user, onShiftCh
                 <input
                   type="date"
                   value={selectedDate}
-                  onChange={(e) => setSelectedDate(e.target.value)}
+                  onChange={(e) => {
+                    setActiveRecoveryId(null);
+                    setSelectedDate(e.target.value);
+                  }}
                   className="w-full max-w-full min-w-0 box-border appearance-none px-3.5 py-2.5 pl-10 rounded-2xl bg-white text-slate-900 text-xs font-bold focus:outline-none shadow-sm min-h-[42px]"
                 />
                 <Calendar className="w-4 h-4 text-purple-600 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -243,7 +270,10 @@ export const PickupsView: React.FC<PickupsViewProps> = ({ shift, user, onShiftCh
               </label>
               <select
                 value={shift}
-                onChange={(e) => onShiftChange && onShiftChange(e.target.value)}
+                onChange={(e) => {
+                  setActiveRecoveryId(null);
+                  if (onShiftChange) onShiftChange(e.target.value);
+                }}
                 className="w-full max-w-full min-w-0 px-3.5 py-2.5 rounded-2xl bg-white text-slate-900 text-xs font-bold focus:outline-none shadow-sm cursor-pointer min-h-[42px]"
               >
                 {OFFICIAL_SHIFTS.map((sh) => (
@@ -303,6 +333,67 @@ export const PickupsView: React.FC<PickupsViewProps> = ({ shift, user, onShiftCh
       {error && (
         <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
           {error}
+        </div>
+      )}
+
+      {/* Recuperaciones programadas para esta fecha con retiros habilitados (solo 16:45 a 18) */}
+      {!activeRecoveryId &&
+        data?.recoveryCancellations &&
+        data.recoveryCancellations.filter((r) => r.pickupEnabled).length > 0 && (
+          <div className="space-y-2">
+            {data.recoveryCancellations
+              .filter((r) => r.pickupEnabled)
+              .map((rec) => (
+                <div
+                  key={rec.id}
+                  className="p-4 rounded-3xl bg-purple-50 border border-purple-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs"
+                >
+                  <div>
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-purple-700 text-white text-[10px] font-black uppercase">
+                      <Sparkles className="w-3 h-3" />
+                      Recuperación con retiros (16:45 a 18)
+                    </span>
+                    <p className="text-sm font-black text-purple-950 mt-1">
+                      Recupera {formatDateNiceAR(rec.originalDate)} · {rec.rescheduledStartTime}
+                      {rec.rescheduledEndTime ? ` a ${rec.rescheduledEndTime} hs` : ' hs'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveRecoveryId(rec.id)}
+                    className="self-start sm:self-center px-3.5 py-2 rounded-2xl bg-purple-700 hover:bg-purple-800 text-white text-xs font-black"
+                  >
+                    Ver retiros de recuperación
+                  </button>
+                </div>
+              ))}
+          </div>
+        )}
+
+      {/* Banner activo cuando estamos en modo retiros de clase reprogramada */}
+      {activeRecoveryId && data?.activeRecoveryCancellation && (
+        <div className="p-4 rounded-3xl bg-purple-900 text-white border border-purple-700 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/15 text-[10px] font-black uppercase">
+              <Sparkles className="w-3 h-3" />
+              Retiros · Recuperación ({data.activeRecoveryCancellation.originalShift})
+            </span>
+            <p className="text-sm font-black mt-1">
+              {formatDateNiceAR(data.activeRecoveryCancellation.rescheduledDate)} ·{' '}
+              {data.activeRecoveryCancellation.rescheduledStartTime}
+              {data.activeRecoveryCancellation.rescheduledEndTime
+                ? ` a ${data.activeRecoveryCancellation.rescheduledEndTime} hs`
+                : ' hs'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveRecoveryId(null)}
+            className="self-start sm:self-center px-3.5 py-2 rounded-2xl bg-white/15 hover:bg-white/25 text-white text-xs font-extrabold flex items-center gap-1.5"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Volver a retiros normales</span>
+          </button>
         </div>
       )}
 

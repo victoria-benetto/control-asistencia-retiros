@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { CheckCircle2, Clock, AlertCircle, Bell, X } from 'lucide-react';
-import { Student, AttendanceRecord, PaymentRecord, PaymentConcept } from '../../types';
+import { Student, AttendanceRecord, PaymentRecord, PaymentConcept, ClassCancellationParent, RsvpResponse } from '../../types';
 import { isNonCuotaConcept, isClaseSueltaConcept, calculatePreviousUnpaidMonths, getMakeupWindowStartDate } from '../../utils/plans';
-import { getPayments, getPaymentConcepts, cancelMakeupClass, getStudentAttendances, getStudentById, acceptStudentTerms } from '../../services/api';
+import { getPayments, getPaymentConcepts, cancelMakeupClass, getStudentAttendances, getStudentById, acceptStudentTerms, getStudentClassCancellations, submitRecoveryRsvp } from '../../services/api';
 import { TermsAndConditionsModal } from './TermsAndConditionsModal';
 import { ParentHeader } from './ParentHeader';
 import { BottomNav, ParentTab } from './BottomNav';
@@ -42,6 +42,8 @@ export const ParentPortal: React.FC<ParentPortalProps> = ({ student, onLogout })
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
   const [showTermsModal, setShowTermsModal] = useState<boolean>(false);
   const [isAcceptingTerms, setIsAcceptingTerms] = useState<boolean>(false);
+  const [classCancellations, setClassCancellations] = useState<ClassCancellationParent[]>([]);
+  const [votingCancellationId, setVotingCancellationId] = useState<string | null>(null);
 
   const isTermsAccepted = useMemo(() => {
     if (currentStudent.termsAcceptedAt && currentStudent.termsVersion === CURRENT_TERMS_VERSION) {
@@ -145,14 +147,16 @@ export const ParentPortal: React.FC<ParentPortalProps> = ({ student, onLogout })
     async function loadData() {
       try {
         setLoadingPayments(true);
-        const [paymentData, conceptData, attendanceData] = await Promise.all([
+        const [paymentData, conceptData, attendanceData, cancellationsData] = await Promise.all([
           getPayments(undefined, student.id).catch(() => []),
           getPaymentConcepts().catch(() => []),
           getStudentAttendances(student.id).catch(() => null),
+          getStudentClassCancellations(student.id).catch(() => []),
         ]);
         if (isMounted) {
           setPayments(paymentData || []);
           setConcepts(conceptData || []);
+          setClassCancellations(Array.isArray(cancellationsData) ? cancellationsData : []);
           if (Array.isArray(attendanceData)) {
             setLocalAttendances(attendanceData);
             updatePersistentSessionAttendances(attendanceData);
@@ -165,7 +169,34 @@ export const ParentPortal: React.FC<ParentPortalProps> = ({ student, onLogout })
       }
     }
     loadData();
-    return () => {
+    const handleVoteRecovery = async (cancellationId: string, response: RsvpResponse) => {
+    setVotingCancellationId(cancellationId);
+    try {
+      const updated = await submitRecoveryRsvp(cancellationId, currentStudent.id, response);
+      setClassCancellations((prev) =>
+        prev.map((item) => (item.id === cancellationId ? updated : item))
+      );
+      setToast({
+        message: response === 'YES' ? '¡Confirmaste tu asistencia a la recuperación!' : 'Registramos que no podrás asistir.',
+        type: 'success',
+      });
+    } catch (err: any) {
+      setToast({
+        message: err?.message || 'No se pudo guardar tu respuesta.',
+        type: 'error',
+      });
+      // Refrescar para reflejar cierre de votación si venció el horario
+      getStudentClassCancellations(currentStudent.id)
+        .then((fresh) => {
+          if (Array.isArray(fresh)) setClassCancellations(fresh);
+        })
+        .catch(() => {});
+    } finally {
+      setVotingCancellationId(null);
+    }
+  };
+
+  return () => {
       isMounted = false;
     };
   }, [student.id]);
@@ -210,7 +241,34 @@ export const ParentPortal: React.FC<ParentPortalProps> = ({ student, onLogout })
 
   // Asistencias ordenadas descendentemente
   const sortedAttendances = useMemo(() => {
-    return (localAttendances || [])
+    const handleVoteRecovery = async (cancellationId: string, response: RsvpResponse) => {
+    setVotingCancellationId(cancellationId);
+    try {
+      const updated = await submitRecoveryRsvp(cancellationId, currentStudent.id, response);
+      setClassCancellations((prev) =>
+        prev.map((item) => (item.id === cancellationId ? updated : item))
+      );
+      setToast({
+        message: response === 'YES' ? '¡Confirmaste tu asistencia a la recuperación!' : 'Registramos que no podrás asistir.',
+        type: 'success',
+      });
+    } catch (err: any) {
+      setToast({
+        message: err?.message || 'No se pudo guardar tu respuesta.',
+        type: 'error',
+      });
+      // Refrescar para reflejar cierre de votación si venció el horario
+      getStudentClassCancellations(currentStudent.id)
+        .then((fresh) => {
+          if (Array.isArray(fresh)) setClassCancellations(fresh);
+        })
+        .catch(() => {});
+    } finally {
+      setVotingCancellationId(null);
+    }
+  };
+
+  return (localAttendances || [])
       .slice()
       .sort((a, b) => b.date.localeCompare(a.date));
   }, [localAttendances]);
@@ -537,6 +595,33 @@ export const ParentPortal: React.FC<ParentPortalProps> = ({ student, onLogout })
     }
   };
 
+  const handleVoteRecovery = async (cancellationId: string, response: RsvpResponse) => {
+    setVotingCancellationId(cancellationId);
+    try {
+      const updated = await submitRecoveryRsvp(cancellationId, currentStudent.id, response);
+      setClassCancellations((prev) =>
+        prev.map((item) => (item.id === cancellationId ? updated : item))
+      );
+      setToast({
+        message: response === 'YES' ? '¡Confirmaste tu asistencia a la recuperación!' : 'Registramos que no podrás asistir.',
+        type: 'success',
+      });
+    } catch (err: any) {
+      setToast({
+        message: err?.message || 'No se pudo guardar tu respuesta.',
+        type: 'error',
+      });
+      // Refrescar para reflejar cierre de votación si venció el horario
+      getStudentClassCancellations(currentStudent.id)
+        .then((fresh) => {
+          if (Array.isArray(fresh)) setClassCancellations(fresh);
+        })
+        .catch(() => {});
+    } finally {
+      setVotingCancellationId(null);
+    }
+  };
+
   return (
     <div className="min-h-[100dvh] bg-[#fdf7ff] text-slate-900 antialiased pb-28">
       {/* Header fijo superior modular */}
@@ -557,6 +642,9 @@ export const ParentPortal: React.FC<ParentPortalProps> = ({ student, onLogout })
             notificationPermission={notificationPermission}
             onRequestNotification={handleRequestNotification}
             currentStatusInfo={currentStatusInfo}
+            classCancellations={classCancellations}
+            onVoteRecovery={handleVoteRecovery}
+            votingCancellationId={votingCancellationId}
           />
         )}
 
@@ -593,6 +681,7 @@ export const ParentPortal: React.FC<ParentPortalProps> = ({ student, onLogout })
             onCancelMakeup={handleCancelMakeup}
             toRecoverClasses={monthlyMetrics.toRecoverClasses}
             hasPendingMakeup={monthlyMetrics.hasPendingMakeup}
+            classCancellations={classCancellations}
           />
         )}
         {/* Footer Institucional con accesos a términos */}

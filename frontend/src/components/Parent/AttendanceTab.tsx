@@ -9,8 +9,9 @@ import {
   Clock,
   X,
   Sparkles,
+  AlertTriangle,
 } from 'lucide-react';
-import { Student, AttendanceRecord } from '../../types';
+import { Student, AttendanceRecord, ClassCancellationParent } from '../../types';
 import { isStudentMakeupDisabled } from '../../utils/plans';
 
 interface AttendanceTabProps {
@@ -21,6 +22,7 @@ interface AttendanceTabProps {
   onCancelMakeup?: (id: string) => void;
   toRecoverClasses?: number;
   hasPendingMakeup?: boolean;
+  classCancellations?: ClassCancellationParent[];
 }
 
 const SHORT_MONTHS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
@@ -40,6 +42,7 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
   onCancelMakeup,
   toRecoverClasses = 0,
   hasPendingMakeup = false,
+  classCancellations = [],
 }) => {
   const [selectedMonth, setSelectedMonth] = useState<string>('ALL');
 
@@ -50,8 +53,13 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
         months.add(a.date.slice(0, 7));
       }
     }
+    for (const c of classCancellations) {
+      if (c.originalDate && c.originalDate.length >= 7) {
+        months.add(c.originalDate.slice(0, 7));
+      }
+    }
     return Array.from(months).sort((a, b) => b.localeCompare(a));
-  }, [sortedAttendances]);
+  }, [sortedAttendances, classCancellations]);
 
   const effectiveMonth =
     selectedMonth === 'ALL' || availableMonths.includes(selectedMonth) ? selectedMonth : 'ALL';
@@ -60,6 +68,11 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
     if (effectiveMonth === 'ALL') return sortedAttendances;
     return sortedAttendances.filter((a) => a.date?.startsWith(effectiveMonth));
   }, [sortedAttendances, effectiveMonth]);
+
+  const filteredCancellations = useMemo(() => {
+    if (effectiveMonth === 'ALL') return classCancellations;
+    return classCancellations.filter((c) => c.originalDate?.startsWith(effectiveMonth));
+  }, [classCancellations, effectiveMonth]);
 
   const makeupDisabled = isStudentMakeupDisabled(student);
   const canRecover = !makeupDisabled && toRecoverClasses > 0 && !hasPendingMakeup;
@@ -130,8 +143,54 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
         </div>
       )}
 
+      {/* Clases canceladas / reprogramadas por el estudio */}
+      {filteredCancellations.length > 0 && (
+        <div className="space-y-2.5">
+          <p className="text-[11px] font-black uppercase tracking-wider text-slate-500 px-1 flex items-center gap-1.5">
+            <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
+            <span>Clases canceladas / reprogramadas por el estudio</span>
+          </p>
+          {filteredCancellations.map((c) => (
+            <div
+              key={c.id}
+              className="p-4 rounded-3xl bg-amber-50/70 border border-amber-200 space-y-1.5"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h4 className="font-black text-slate-900 text-sm">
+                    {formatDateNice(c.originalDate)}
+                  </h4>
+                  <p className="text-xs text-slate-600 font-medium">
+                    Turno: <strong>{c.originalShift}</strong>
+                  </p>
+                </div>
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 font-extrabold text-[11px] border border-amber-300 shrink-0">
+                  Clase cancelada
+                </span>
+              </div>
+              <p className="text-xs text-slate-700 font-medium">
+                Motivo: <strong>{c.reason}</strong>
+              </p>
+              {c.rescheduledDate && c.rescheduledStartTime ? (
+                <p className="text-xs font-extrabold text-purple-900 bg-white/80 px-3 py-1.5 rounded-xl border border-purple-200">
+                  📅 {c.status === 'COMPLETED' ? 'Recuperada' : 'Se recupera'} el{' '}
+                  <strong>{formatDateNice(c.rescheduledDate)}</strong> de {c.rescheduledStartTime}
+                  {c.rescheduledEndTime ? ` a ${c.rescheduledEndTime} hs` : ' hs'}
+                </p>
+              ) : c.status === 'NO_RECOVERY' ? (
+                <p className="text-[11px] font-bold text-slate-500">Sin clase de recuperación.</p>
+              ) : (
+                <p className="text-[11px] font-bold text-amber-800">
+                  ⏳ Fecha de recuperación a confirmar.
+                </p>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* Listado general del historial */}
-      {filteredAttendances.length === 0 ? (
+      {filteredAttendances.length === 0 && filteredCancellations.length === 0 ? (
         <div className="bg-white rounded-3xl p-8 text-center border border-purple-50 shadow-xs">
           <p className="text-xs font-bold text-slate-500">
             Aún no hay registros de asistencia para esta alumna.
@@ -157,6 +216,11 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
                     <p className="text-xs text-slate-500 font-medium">
                       Turno: <strong>{record.makeupShift || record.shift || student.shift}</strong>
                     </p>
+                    {record.classCancellationId && (
+                      <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full bg-purple-100 text-purple-800 text-[10px] font-black">
+                        📅 Recuperación de clase cancelada
+                      </span>
+                    )}
                   </div>
 
                   {isPending ? (

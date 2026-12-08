@@ -26,6 +26,19 @@ enum StudentStatus {
   INACTIVE
 }
 
+enum ClassCancellationStatus {
+  PENDING_RESCHEDULE
+  RESCHEDULED
+  COMPLETED
+  NO_RECOVERY
+  RESTORED
+}
+
+enum RsvpResponse {
+  YES
+  NO
+}
+
 model AdminUser {
   id               String             @id @default(uuid())
   dni              String             @unique
@@ -38,8 +51,11 @@ model AdminUser {
   AttendanceRecord AttendanceRecord[]
   PickupRecord     PickupRecord[]
   ShiftAssistant   ShiftAssistant[]
-  PaymentRecord    PaymentRecord[]
-  FixedExpense     FixedExpense[]
+  PaymentRecord      PaymentRecord[]
+  FixedExpense       FixedExpense[]
+  cancelledClasses   ClassCancellation[] @relation("CancelledClasses")
+  rescheduledClasses ClassCancellation[] @relation("RescheduledClasses")
+  restoredClasses    ClassCancellation[] @relation("RestoredClasses")
 }
 
 model Student {
@@ -62,6 +78,7 @@ model Student {
   attendances       AttendanceRecord[]
   payments          PaymentRecord[]
   pushSubscriptions PushSubscription[]
+  recoveryRsvps     ClassRecoveryRsvp[]
 }
 
 model AuthorizedPerson {
@@ -83,14 +100,16 @@ model AttendanceRecord {
   date              String           // Formato YYYY-MM-DD
   shift             String           @default("") // Turno específico de la clase
   status            AttendanceStatus
-  isMakeup          Boolean          @default(false)
-  makeupShift       String?
-  recordedByAdminId String?
-  createdAt         DateTime         @default(now())
-  updatedAt         DateTime         @updatedAt
-  student           Student          @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  recordedBy        AdminUser?       @relation(fields: [recordedByAdminId], references: [id], onDelete: SetNull)
-  pickups           PickupRecord[]
+  isMakeup            Boolean            @default(false)
+  makeupShift         String?
+  recordedByAdminId   String?
+  classCancellationId String?
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+  student             Student            @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  recordedBy          AdminUser?         @relation(fields: [recordedByAdminId], references: [id], onDelete: SetNull)
+  classCancellation   ClassCancellation? @relation(fields: [classCancellationId], references: [id], onDelete: SetNull)
+  pickups             PickupRecord[]
 
   @@unique([studentId, date, shift])
 }
@@ -185,5 +204,54 @@ model PushSubscription {
 
   student   Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
 
+  @@index([studentId])
+}
+
+model ClassCancellation {
+  id                   String                  @id @default(uuid())
+  originalDate         String                  // Formato YYYY-MM-DD
+  originalShift        String
+  status               ClassCancellationStatus @default(PENDING_RESCHEDULE)
+  reason               String
+  affectedStudentIds   Json?                   // Snapshot de IDs de alumnas convocadas
+  cancelledByAdminId   String?
+  cancelledAt          DateTime                @default(now())
+  rescheduledDate      String?                 // Formato YYYY-MM-DD
+  rescheduledStartTime String?                 // Formato HH:mm (hora Argentina)
+  rescheduledEndTime   String?                 // Formato HH:mm (hora Argentina)
+  rescheduledNotes     String?
+  rescheduledByAdminId String?
+  rescheduledAt        DateTime?
+  restoredByAdminId    String?
+  restoredAt           DateTime?
+  cancelPushStats      Json?                   // { sent, totalStudents, withoutPush, sentAt }
+  reschedulePushStats  Json?                   // { sent, totalStudents, withoutPush, sentAt }
+  createdAt            DateTime                @default(now())
+  updatedAt            DateTime                @updatedAt
+
+  cancelledBy          AdminUser?              @relation("CancelledClasses", fields: [cancelledByAdminId], references: [id], onDelete: SetNull)
+  rescheduledBy        AdminUser?              @relation("RescheduledClasses", fields: [rescheduledByAdminId], references: [id], onDelete: SetNull)
+  restoredBy           AdminUser?              @relation("RestoredClasses", fields: [restoredByAdminId], references: [id], onDelete: SetNull)
+  rsvps                ClassRecoveryRsvp[]
+  recoveryAttendances  AttendanceRecord[]
+
+  @@index([originalDate, originalShift])
+  @@index([rescheduledDate, originalShift])
+  @@index([status])
+}
+
+model ClassRecoveryRsvp {
+  id             String            @id @default(uuid())
+  cancellationId String
+  studentId      String
+  response       RsvpResponse
+  respondedAt    DateTime          @default(now())
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  cancellation   ClassCancellation @relation(fields: [cancellationId], references: [id], onDelete: Cascade)
+  student        Student           @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([cancellationId, studentId])
   @@index([studentId])
 }
