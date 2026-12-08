@@ -4,13 +4,15 @@ Memoria persistente del proyecto para seguimiento de arquitectura, decisiones y 
 
 ---
 
-## 📅 Gestión de Clases Canceladas, Reprogramación Grupal y Votación Anónima Sí/No (Rama `develop` · Esquema `dev`)
+## 📅 Gestión de Clases Canceladas, Reprogramación Grupal y Votación Anónima Sí/No (Desplegado en `main` y `develop`)
 **Fecha**: 8 de Diciembre 2026
+**Autorización**: Aprobado explícitamente por el usuario para despliegue en producción (`main` + `schema=public`).
 **Hitos completados**:
 1. **Modelo de Datos y Trazabilidad (`backend/prisma/schema.prisma`, `backend/prisma/apply_class_cancellations_ddl.ts`, `backend/prisma/apply_rls.ts`)**:
    - Nuevas tablas `ClassCancellation` (con estados `PENDING_RESCHEDULE`, `RESCHEDULED`, `COMPLETED`, `NO_RECOVERY`, `RESTORED`, snapshot de alumnas afectadas y estadísticas de Push) y `ClassRecoveryRsvp` (`YES`/`NO` único por alumna y cancelación).
    - Enlace opcional `AttendanceRecord.classCancellationId` para vincular asistencias de recuperación grupal (sin marcar ausencias en el día cancelado ni impactar cuotas o recuperatorios individuales).
-   - DDL idempotente aplicado exclusivamente en esquema `dev` de Supabase con RLS habilitado.
+   - DDL idempotente aplicado en `schema=dev` y `schema=public` de Supabase con RLS habilitado y permisos REST revocados para `anon`/`authenticated`.
+   - **Integridad verificada en `schema=public`**: `83` alumnas, `1556` asistencias y `92` pagos 100% intactos.
 2. **API REST, Reglas de Negocio y Web Push (`backend/src/utils/classCancellations.ts`, `backend/src/routes/classCancellation.routes.ts`, `attendance.routes.ts`, `pickup.routes.ts`)**:
    - **Permisos estrictos**: cancelar (`POST /api/class-cancellations`), reprogramar (`PATCH /:id/reschedule`) y restaurar (`PATCH /:id/restore`) protegidos con `requireSuperAdmin`.
    - **Notificaciones automáticas**: Web Push inmediato al cancelar, reprogramar o restaurar + liberación automática de recuperatorios individuales `PENDING` agendados justo en la clase cancelada.
@@ -22,7 +24,7 @@ Memoria persistente del proyecto para seguimiento de arquitectura, decisiones y 
 4. **Verificación de Calidad**:
    - **Backend**: `71/71` tests pasando (`9/9` suites sobre `schema=dev`, incluyendo `class_cancellations.spec.ts`) + `tsc` con 0 errores.
    - **Frontend**: `72/72` tests pasando (`7/7` suites, incluyendo `class_cancellations.spec.tsx`) + `tsc && vite build` con 0 errores.
-- **Próximos pasos**: Validar el flujo completo en local / Vercel Preview (`develop` + `schema=dev`). Antes de autorizar pase a `main`, aplicar el DDL equivalente en `schema=public` de Supabase.
+   - **Despliegue**: `develop` fusionado en `main` y publicado en producción (Vercel).
 
 ---
 
