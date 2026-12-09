@@ -863,10 +863,14 @@ router.delete('/reset-month', requireSuperAdmin, async (req: Request, res: Respo
 
 router.put('/:id', requireSuperAdmin, async (req: Request, res: Response) => {
   const { id } = req.params;
-  const { amount, expectedAmount, concept, operationNumber, paymentMethod, receiptUrl, notes, paidAt } = req.body;
+  const { amount, expectedAmount, concept, operationNumber, paymentMethod, receiptUrl, notes, paidAt, month } = req.body;
 
   try {
     const parsedAmount = amount !== undefined ? Number(amount) : undefined;
+    const requestedMonth =
+      typeof month === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(month.trim())
+        ? month.trim()
+        : undefined;
 
     // Si el usuario edita el monto a 0 o menos, equivale a anular el pago por completo
     if (parsedAmount !== undefined && parsedAmount <= 0) {
@@ -879,7 +883,12 @@ router.put('/:id', requireSuperAdmin, async (req: Request, res: Response) => {
         return res.status(404).json({ error: 'Pago no encontrado' });
       }
 
+      const oldMonth = target.month;
+      const targetMonth = requestedMonth || target.month;
+      const monthChanged = targetMonth !== oldMonth;
+
       const updateData: any = {};
+      if (monthChanged) updateData.month = targetMonth;
       if (concept !== undefined) updateData.concept = concept;
       if (operationNumber !== undefined) updateData.operationNumber = operationNumber;
       if (paymentMethod !== undefined) updateData.paymentMethod = paymentMethod;
@@ -901,7 +910,7 @@ router.put('/:id', requireSuperAdmin, async (req: Request, res: Response) => {
         return res.json(updated);
       }
 
-      if (parsedAmount === undefined) {
+      if (parsedAmount === undefined && !monthChanged && expectedAmount === undefined) {
         const updated = await (prisma as any).paymentRecord.update({
           where: { id },
           data: updateData,
@@ -910,15 +919,36 @@ router.put('/:id', requireSuperAdmin, async (req: Request, res: Response) => {
         return res.json(updated);
       }
 
-      // Re-cómputo del mes del pago
-      const otherPayments = await (prisma as any).paymentRecord.findMany({
-        where: { studentId: target.studentId, month: target.month, id: { not: id } },
+      const effectiveAmount = parsedAmount !== undefined ? parsedAmount : (Number(target.amount) || 0);
+
+      // Re-cómputo del mes destino del pago (excluyendo pagos de conceptos no-cuota)
+      const allOtherInTarget = await (prisma as any).paymentRecord.findMany({
+        where: { studentId: target.studentId, month: targetMonth, id: { not: id } },
       });
+      const otherPayments = allOtherInTarget.filter((p: any) => !isNonCuotaConcept(p.concept));
       const otherTotal = otherPayments.reduce((acc: number, p: any) => acc + (Number(p.amount) || 0), 0);
       const targetExpected = expectedAmount !== undefined
         ? Number(expectedAmount)
-        : (target.expectedAmount || 22000);
+        : (otherPayments[0]?.expectedAmount || target.expectedAmount || 22000);
       const needed = Math.max(0, targetExpected - otherTotal);
+
+      const recomputeOldMonthIfMoved = async () => {
+        if (!monthChanged) return;
+        const remainingOld = (
+          await (prisma as any).paymentRecord.findMany({
+            where: { studentId: target.studentId, month: oldMonth, id: { not: id } },
+          })
+        ).filter((p: any) => !isNonCuotaConcept(p.concept));
+        if (remainingOld.length > 0) {
+          const oldTotal = remainingOld.reduce((acc: number, p: any) => acc + (Number(p.amount) || 0), 0);
+          const oldExp = remainingOld[0]?.expectedAmount || target.expectedAmount || 22000;
+          const oldDebt = Math.max(0, oldExp - oldTotal);
+          await (prisma as any).paymentRecord.updateMany({
+            where: { studentId: target.studentId, month: oldMonth, id: { not: id } },
+            data: { remainingDebt: oldDebt, isPartial: oldDebt > 0 },
+          });
+        }
+      };
 
       // Buscar si tenía excedentes hijos en meses posteriores
       const childSurpluses = await (prisma as any).paymentRecord.findMany({
@@ -931,13 +961,13 @@ router.put('/:id', requireSuperAdmin, async (req: Request, res: Response) => {
         },
       });
 
-      if (parsedAmount <= needed) {
-        // No hay excedente. El mes actual recibe parsedAmount (completo o parcial)
-        const totalMonth = otherTotal + parsedAmount;
+      if (effectiveAmount <= needed) {
+        // No hay excedente. El mes destino recibe effectiveAmount (completo o parcial)
+        const totalMonth = otherTotal + effectiveAmount;
         const newDebt = targetExpected > totalMonth ? targetExpected - totalMonth : 0;
         const isPart = newDebt > 0;
 
-        updateData.amount = parsedAmount;
+        updateData.amount = effectiveAmount;
         updateData.expectedAmount = targetExpected;
         updateData.remainingDebt = newDebt;
         updateData.isPartial = isPart;
@@ -950,10 +980,12 @@ router.put('/:id', requireSuperAdmin, async (req: Request, res: Response) => {
 
         if (otherPayments.length > 0) {
           await (prisma as any).paymentRecord.updateMany({
-            where: { studentId: target.studentId, month: target.month },
+            where: { studentId: target.studentId, month: targetMonth },
             data: { expectedAmount: targetExpected, remainingDebt: newDebt, isPartial: isPart },
           });
         }
+
+        await recomputeOldMonthIfMoved();
 
         // Eliminar excedentes en meses posteriores porque ya no hay saldo sobrante
         for (const child of childSurpluses) {
@@ -974,8 +1006,8 @@ router.put('/:id', requireSuperAdmin, async (req: Request, res: Response) => {
 
         return res.json(updated);
       } else {
-        // Sí hay excedente: parsedAmount > needed
-        const newSurplus = parsedAmount - needed;
+        // Sí hay excedente: effectiveAmount > needed
+        const newSurplus = effectiveAmount - needed;
         updateData.amount = needed;
         updateData.expectedAmount = targetExpected;
         updateData.remainingDebt = 0;
@@ -989,31 +1021,43 @@ router.put('/:id', requireSuperAdmin, async (req: Request, res: Response) => {
 
         if (otherPayments.length > 0) {
           await (prisma as any).paymentRecord.updateMany({
-            where: { studentId: target.studentId, month: target.month },
+            where: { studentId: target.studentId, month: targetMonth },
             data: { expectedAmount: targetExpected, remainingDebt: 0, isPartial: false },
           });
         }
 
-        const nextMonth = getNextMonth(target.month);
+        await recomputeOldMonthIfMoved();
+
+        const nextMonth = getNextMonth(targetMonth);
         if (childSurpluses.length > 0) {
           const firstChild = childSurpluses[0];
+          const oldChildMonth = firstChild.month;
           await (prisma as any).paymentRecord.update({
             where: { id: firstChild.id },
-            data: { amount: newSurplus },
+            data: {
+              month: nextMonth,
+              amount: newSurplus,
+              notes: `[ORIGIN:${id}] Excedente acreditado del pago de ${targetMonth}`,
+            },
           });
           for (let i = 1; i < childSurpluses.length; i++) {
             await (prisma as any).paymentRecord.delete({ where: { id: childSurpluses[i].id } });
           }
-          const remainingNext = await (prisma as any).paymentRecord.findMany({
-            where: { studentId: target.studentId, month: nextMonth },
-          });
-          const nTotal = remainingNext.reduce((acc: number, p: any) => acc + (Number(p.amount) || 0), 0);
-          const nExp = remainingNext[0]?.expectedAmount || targetExpected;
-          const nDebt = Math.max(0, nExp - nTotal);
-          await (prisma as any).paymentRecord.updateMany({
-            where: { studentId: target.studentId, month: nextMonth },
-            data: { remainingDebt: nDebt, isPartial: nDebt > 0 },
-          });
+          const monthsToRecalc = Array.from(new Set([nextMonth, oldChildMonth]));
+          for (const mRecalc of monthsToRecalc) {
+            const remainingNext = await (prisma as any).paymentRecord.findMany({
+              where: { studentId: target.studentId, month: mRecalc },
+            });
+            if (remainingNext.length > 0) {
+              const nTotal = remainingNext.reduce((acc: number, p: any) => acc + (Number(p.amount) || 0), 0);
+              const nExp = remainingNext[0]?.expectedAmount || targetExpected;
+              const nDebt = Math.max(0, nExp - nTotal);
+              await (prisma as any).paymentRecord.updateMany({
+                where: { studentId: target.studentId, month: mRecalc },
+                data: { remainingDebt: nDebt, isPartial: nDebt > 0 },
+              });
+            }
+          }
         } else {
           const nextPrev = await (prisma as any).paymentRecord.findMany({
             where: { studentId: target.studentId, month: nextMonth },
@@ -1033,7 +1077,7 @@ router.put('/:id', requireSuperAdmin, async (req: Request, res: Response) => {
               operationNumber: `SURPLUS:${id}`,
               paymentMethod: target.paymentMethod,
               receiptUrl: target.receiptUrl,
-              notes: `[ORIGIN:${id}] Excedente acreditado del pago de ${target.month}`,
+              notes: `[ORIGIN:${id}] Excedente acreditado del pago de ${targetMonth}`,
               paidAt: target.paidAt,
               recordedByAdminId: target.recordedByAdminId,
             },
@@ -1056,7 +1100,12 @@ router.put('/:id', requireSuperAdmin, async (req: Request, res: Response) => {
       }
 
       const target = list[idx];
-      if (parsedAmount === undefined) {
+      const oldMonth = target.month;
+      const targetMonth = requestedMonth || target.month;
+      const monthChanged = targetMonth !== oldMonth;
+      if (monthChanged) target.month = targetMonth;
+
+      if (parsedAmount === undefined && !monthChanged && expectedAmount === undefined) {
         if (concept !== undefined) target.concept = concept;
         if (paymentMethod !== undefined) target.paymentMethod = paymentMethod;
         if (receiptUrl !== undefined) target.receiptUrl = receiptUrl;
@@ -1065,12 +1114,12 @@ router.put('/:id', requireSuperAdmin, async (req: Request, res: Response) => {
         return res.json(target);
       }
 
-      const numAmount = parsedAmount;
-      const otherPayments = list.filter((p) => p.studentId === target.studentId && p.month === target.month && p.id !== id);
+      const numAmount = parsedAmount !== undefined ? parsedAmount : (Number(target.amount) || 0);
+      const otherPayments = list.filter((p) => p.studentId === target.studentId && p.month === targetMonth && p.id !== id);
       const otherTotal = otherPayments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
       const targetExpected = expectedAmount !== undefined
         ? Number(expectedAmount)
-        : (target.expectedAmount || 22000);
+        : (otherPayments[0]?.expectedAmount || target.expectedAmount || 22000);
       const needed = Math.max(0, targetExpected - otherTotal);
 
       if (numAmount <= needed) {

@@ -434,6 +434,7 @@ export async function savePayment(paymentData: {
 export async function updatePayment(
   id: string,
   paymentData: {
+    month?: string;
     amount?: number;
     expectedAmount?: number;
     concept?: string;

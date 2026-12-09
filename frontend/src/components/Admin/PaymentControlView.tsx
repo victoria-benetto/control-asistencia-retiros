@@ -24,7 +24,14 @@ import {
 } from 'lucide-react';
 import { getStudents, getPayments, savePayment, updatePayment, deletePayment, resetMonthPayments, getShifts } from '../../services/api';
 import { Student, PaymentRecord, AdminUser, OFFICIAL_SHIFTS } from '../../types';
-import { isNonCuotaConcept, isClaseSueltaConcept, formatShiftLabel, normalizeInactiveMonths } from '../../utils/plans';
+import {
+  isNonCuotaConcept,
+  isClaseSueltaConcept,
+  formatShiftLabel,
+  normalizeInactiveMonths,
+  calculatePreviousUnpaidMonths,
+  PreviousUnpaidMonth,
+} from '../../utils/plans';
 import { ConfirmModal, ToastNotification } from '../Common/ConfirmModal';
 
 interface PaymentControlViewProps {
@@ -35,6 +42,78 @@ interface PaymentControlViewProps {
 // Cuota base por defecto en VULPIARE
 const DEFAULT_FEE = 22000;
 const SURCHARGE_PERCENT = 0.10; // 10% de recargo pasados los primeros 10 días
+
+function formatMonthLabel(monthStr: string): string {
+  const [y, m] = (monthStr || '').split('-');
+  const year = parseInt(y, 10);
+  const month = parseInt(m, 10);
+  if (!year || !month) return monthStr;
+  const d = new Date(year, month - 1, 1);
+  const str = d.toLocaleDateString('es-AR', { month: 'long', year: 'numeric' });
+  return str.charAt(0).toUpperCase() + str.slice(1);
+}
+
+function getPreviousMonthKey(monthStr: string): string {
+  const [y, m] = (monthStr || '').split('-').map(Number);
+  if (!y || !m) return monthStr;
+  const d = new Date(y, m - 2, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function getMonthBillingSummary(
+  student: Student,
+  targetMonth: string,
+  studentAllPayments: PaymentRecord[]
+) {
+  const today = new Date();
+  const currentMonthStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+  const isPastMonth = targetMonth < currentMonthStr;
+  const isCurrentMonthOverdue = targetMonth === currentMonthStr && today.getDate() > 10;
+
+  const isClaseSueltaStudent =
+    student.plan === 'CLASE_SUELTA' ||
+    (student.shift || '').toLowerCase().includes('suelta') ||
+    (student.monthlyFee !== null &&
+      student.monthlyFee !== undefined &&
+      student.monthlyFee <= 10000 &&
+      student.plan !== 'LIBERADO');
+
+  const isLiberado = student.plan === 'LIBERADO' || student.monthlyFee === 0;
+  const isOverdue = !isClaseSueltaStudent && !isLiberado && (isPastMonth || isCurrentMonthOverdue);
+
+  const monthCuotaPayments = studentAllPayments.filter(
+    (p) => p.month === targetMonth && !isNonCuotaConcept(p.concept)
+  );
+  const alreadyPaid = monthCuotaPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+  const existingExpected = monthCuotaPayments.find(
+    (p) => p.expectedAmount && p.expectedAmount > 0
+  )?.expectedAmount;
+
+  const baseFee = student.monthlyFee || DEFAULT_FEE;
+  const expectedAmount = isLiberado
+    ? 0
+    : isClaseSueltaStudent
+      ? student.monthlyFee || 10000
+      : existingExpected ||
+        (isOverdue ? Math.round(baseFee * (1 + SURCHARGE_PERCENT)) : baseFee);
+
+  const remainingDebt = Math.max(0, expectedAmount - alreadyPaid);
+  const feeToPay = remainingDebt > 0 ? remainingDebt : expectedAmount;
+  const isPartial = alreadyPaid > 0 && remainingDebt > 0;
+  const isAlreadyPaid = alreadyPaid > 0 && remainingDebt === 0;
+
+  return {
+    expectedAmount,
+    alreadyPaid,
+    remainingDebt,
+    feeToPay,
+    isOverdue,
+    isPartial,
+    isAlreadyPaid,
+    isClaseSueltaStudent,
+    isLiberado,
+  };
+}
 
 type PaymentFilter = 'ALL' | 'PAID' | 'PENDING' | 'OVERDUE' | 'INSCRIPCION';
 
@@ -47,6 +126,8 @@ interface StudentPaymentInfo {
   isPartial?: boolean;
   paymentRecord?: PaymentRecord;
   allPayments?: PaymentRecord[];
+  studentAllPayments: PaymentRecord[];
+  previousUnpaidMonths: PreviousUnpaidMonth[];
   phone?: string;
   contactName?: string;
 }
@@ -56,7 +137,7 @@ export const PaymentControlView: React.FC<PaymentControlViewProps> = ({
   onNavigateToRegisterPayment,
 }) => {
   const [students, setStudents] = useState<Student[]>([]);
-  const [payments, setPayments] = useState<PaymentRecord[]>([]);
+  const [allPayments, setAllPayments] = useState<PaymentRecord[]>([]);
   const [shifts, setShifts] = useState<string[]>(OFFICIAL_SHIFTS);
   const [loading, setLoading] = useState<boolean>(true);
 
@@ -66,15 +147,35 @@ export const PaymentControlView: React.FC<PaymentControlViewProps> = ({
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
   });
 
+  // Pagos del período actualmente seleccionado
+  const payments = useMemo(
+    () => allPayments.filter((p) => p.month === selectedMonth),
+    [allPayments, selectedMonth]
+  );
+
+  // Cuotas anteriores saldadas en esta sesión (para mostrar confirmación verde arriba sin ocultar el mes actual pendiente)
+  const [recentlySettled, setRecentlySettled] = useState<
+    Record<string, Array<{ month: string; amount: number; method: 'TRANSFER' | 'CASH' }>>
+  >({});
+  const [expandedPreviousMonths, setExpandedPreviousMonths] = useState<Record<string, boolean>>({});
+
   // Filtros
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [activeFilter, setActiveFilter] = useState<PaymentFilter>('ALL');
   const [selectedShift, setSelectedShift] = useState<string>('ALL');
 
-  // Mini Modal de Pago / Edición
+  // Modal de Cobro Rápido Multi-Mes
+  const [quickPayModal, setQuickPayModal] = useState<{
+    item: StudentPaymentInfo;
+    month: string;
+  } | null>(null);
+  const [submittingQuickPay, setSubmittingQuickPay] = useState<boolean>(false);
+
+  // Mini Modal de Pago / Edición (Opciones)
   const [paymentModalOpen, setPaymentModalOpen] = useState<boolean>(false);
   const [targetStudent, setTargetStudent] = useState<Student | null>(null);
   const [editingPayment, setEditingPayment] = useState<PaymentRecord | null>(null);
+  const [modalMonth, setModalMonth] = useState<string>(selectedMonth);
   const [selectedMethod, setSelectedMethod] = useState<'TRANSFER' | 'CASH'>('TRANSFER');
   const [amountInput, setAmountInput] = useState<number>(DEFAULT_FEE);
   const [notesInput, setNotesInput] = useState<string>('');
@@ -104,18 +205,18 @@ export const PaymentControlView: React.FC<PaymentControlViewProps> = ({
     type?: 'success' | 'error' | 'info';
   } | null>(null);
 
-  // Cargar estudiantes y turnos
+  // Cargar estudiantes, turnos y todos los pagos (para detectar deudas de meses anteriores sin consultas extra)
   const loadData = async () => {
     setLoading(true);
     try {
       const [studentsData, shiftsData, paymentsData] = await Promise.all([
         getStudents(undefined, 'ACTIVE'), // Exclusivamente alumnas activas
         getShifts(),
-        getPayments(selectedMonth),
+        getPayments(),
       ]);
       setStudents(studentsData);
       if (shiftsData && shiftsData.length > 0) setShifts(shiftsData);
-      setPayments(paymentsData);
+      setAllPayments(Array.isArray(paymentsData) ? paymentsData : []);
     } catch (err) {
       console.error('Error al cargar datos de pagos:', err);
     } finally {
@@ -124,6 +225,8 @@ export const PaymentControlView: React.FC<PaymentControlViewProps> = ({
   };
 
   useEffect(() => {
+    setRecentlySettled({});
+    setExpandedPreviousMonths({});
     loadData();
   }, [selectedMonth]);
 
@@ -162,8 +265,18 @@ export const PaymentControlView: React.FC<PaymentControlViewProps> = ({
         return true;
       })
       .map((student) => {
-      // Buscar si tiene pago registrado para este mes
+      // Buscar pagos de la alumna en este mes y en todo su historial
       const studentPayments = payments.filter((p) => p.studentId === student.id);
+      const studentAllPayments = allPayments.filter((p) => p.studentId === student.id);
+      const previousUnpaidMonths = calculatePreviousUnpaidMonths({
+        studentPlan: student.plan,
+        studentMonthlyFee: student.monthlyFee,
+        studentCreatedAt: student.createdAt,
+        inactiveMonths: student.inactiveMonths,
+        defaultMonthlyFee: DEFAULT_FEE,
+        currentMonthStr: selectedMonth,
+        payments: studentAllPayments,
+      });
       const cuotaPayments = studentPayments.filter((p) => !isNonCuotaConcept(p.concept));
 
       // Teléfono de contacto (de la alumna o de personas autorizadas de su ficha)
@@ -202,6 +315,8 @@ export const PaymentControlView: React.FC<PaymentControlViewProps> = ({
           isPartial,
           paymentRecord: cuotaPayments[cuotaPayments.length - 1],
           allPayments: studentPayments,
+          studentAllPayments,
+          previousUnpaidMonths,
           phone,
           contactName,
         };
@@ -223,6 +338,8 @@ export const PaymentControlView: React.FC<PaymentControlViewProps> = ({
           isPartial,
           paymentRecord: claseSueltaPayments[claseSueltaPayments.length - 1],
           allPayments: studentPayments,
+          studentAllPayments,
+          previousUnpaidMonths,
           phone,
           contactName,
         };
@@ -239,6 +356,8 @@ export const PaymentControlView: React.FC<PaymentControlViewProps> = ({
           isPartial: false,
           paymentRecord: cuotaPayments[cuotaPayments.length - 1],
           allPayments: studentPayments,
+          studentAllPayments,
+          previousUnpaidMonths,
           phone,
           contactName,
         };
@@ -258,11 +377,13 @@ export const PaymentControlView: React.FC<PaymentControlViewProps> = ({
         status: isOverdue ? 'OVERDUE' : 'PENDING',
         amount: fee,
         allPayments: studentPayments,
+        studentAllPayments,
+        previousUnpaidMonths,
         phone,
         contactName,
       };
     });
-  }, [students, payments, selectedMonth]);
+  }, [students, payments, allPayments, selectedMonth]);
 
   // Métricas generales
   const metrics = useMemo(() => {
@@ -350,9 +471,27 @@ export const PaymentControlView: React.FC<PaymentControlViewProps> = ({
     });
   }, [computedList, activeFilter, selectedShift, searchTerm]);
 
-  // Abrir modal para marcar o editar pago
-  const handleOpenPaymentModal = (item: StudentPaymentInfo, specificPayment?: PaymentRecord) => {
+  // Abrir modal para marcar o editar pago (permite elegir período o cambiar el mes de un pago existente)
+  const handleOpenPaymentModal = (
+    item: StudentPaymentInfo,
+    specificPayment?: PaymentRecord,
+    specificMonth?: string
+  ) => {
     setTargetStudent(item.student);
+
+    // Si se abre explícitamente para cobrar un mes anterior distinto al actual, crear pago nuevo para ese mes
+    if (specificMonth && specificMonth !== selectedMonth && !specificPayment) {
+      const billing = getMonthBillingSummary(item.student, specificMonth, item.studentAllPayments);
+      setEditingPayment(null);
+      setModalMonth(specificMonth);
+      setSelectedMethod('TRANSFER');
+      setAmountInput(billing.feeToPay);
+      setNotesInput('');
+      setReceiptBase64(null);
+      setPaymentModalOpen(true);
+      return;
+    }
+
     const paymentToEdit =
       specificPayment ||
       (item.allPayments && item.allPayments.length > 0
@@ -361,14 +500,24 @@ export const PaymentControlView: React.FC<PaymentControlViewProps> = ({
 
     if (paymentToEdit) {
       setEditingPayment(paymentToEdit);
+      setModalMonth(paymentToEdit.month || selectedMonth);
       setSelectedMethod(paymentToEdit.paymentMethod);
       setAmountInput(paymentToEdit.amount);
       setNotesInput(paymentToEdit.notes || '');
       setReceiptBase64(paymentToEdit.receiptUrl || null);
     } else {
+      const initialMonth = specificMonth || selectedMonth;
+      const billing = getMonthBillingSummary(item.student, initialMonth, item.studentAllPayments);
       setEditingPayment(null);
+      setModalMonth(initialMonth);
       setSelectedMethod('TRANSFER');
-      setAmountInput(item.isPartial && item.remainingDebt ? item.remainingDebt : item.amount);
+      setAmountInput(
+        initialMonth === selectedMonth
+          ? item.isPartial && item.remainingDebt
+            ? item.remainingDebt
+            : item.amount
+          : billing.feeToPay
+      );
       setNotesInput('');
       setReceiptBase64(null);
     }
@@ -392,76 +541,77 @@ export const PaymentControlView: React.FC<PaymentControlViewProps> = ({
     reader.readAsDataURL(file);
   };
 
-  // Cobro Rápido en 1 Clic (Registra cuota por Transferencia de forma instantánea sin salir de la vista)
-  const handleQuickPay = (item: StudentPaymentInfo) => {
-    const feeToPay = item.isPartial && item.remainingDebt ? item.remainingDebt : item.amount;
-    const isClaseSueltaStudent =
-      item.student.plan === 'CLASE_SUELTA' ||
-      (item.student.shift || '').toLowerCase().includes('suelta') ||
-      (item.student.monthlyFee !== null && item.student.monthlyFee !== undefined && item.student.monthlyFee <= 10000 && item.student.plan !== 'LIBERADO');
-    const conceptName = isClaseSueltaStudent
-      ? 'Clase suelta'
-      : item.isPartial
-      ? 'Cuota Mensual (Saldo)'
-      : 'Cuota Mensual';
-
-    setConfirmModal({
-      isOpen: true,
-      title: '¿Confirmar Cobro Rápido de Cuota?',
-      message: (
-        <div className="space-y-3 text-left">
-          <p className="text-slate-700 text-sm leading-relaxed">
-            ¿Registrar cobro de cuota para <strong className="text-slate-900 font-extrabold">{item.student.firstName} {item.student.lastName}</strong>?
-          </p>
-          <div className="p-3.5 bg-purple-50 rounded-2xl border border-purple-100 flex items-center justify-between">
-            <div className="flex flex-col">
-              <span className="text-[10px] font-extrabold text-purple-600 uppercase tracking-wider">Monto de Cuota</span>
-              <span className="text-xl font-black text-purple-950">${feeToPay.toLocaleString('es-AR')}</span>
-            </div>
-            <div className="flex flex-col text-right">
-              <span className="text-[10px] font-extrabold text-slate-500 uppercase tracking-wider">Medio por Defecto</span>
-              <span className="text-xs font-black text-slate-800">💳 Transferencia</span>
-            </div>
-          </div>
-          <div className="flex items-center justify-between text-xs text-slate-500 px-1 font-semibold">
-            <span>Mes: <strong className="text-slate-700">{selectedMonthLabel}</strong></span>
-            <span>DNI: <strong className="text-slate-700">{item.student.dni}</strong></span>
-          </div>
-        </div>
-      ),
-      note: '⚡ La alumna pasará a figurar como "Pagado" al instante en verde sin tener que llenar formularios. Si necesitás cobrar en efectivo o adjuntar comprobante, podés usar el botón de opciones al lado.',
-      confirmText: 'Sí, registrar cobro',
-      variant: 'purple',
-      onConfirm: async () => {
-        setConfirmModal(null);
-        try {
-          await savePayment({
-            studentId: item.student.id,
-            month: selectedMonth,
-            amount: feeToPay,
-            paymentMethod: 'TRANSFER',
-            concept: conceptName,
-            recordedByAdminId: user.id,
-          });
-          await loadData();
-          setToast({
-            message: `¡Cobro de $${feeToPay.toLocaleString('es-AR')} registrado con éxito para ${item.student.firstName}!`,
-            type: 'success',
-          });
-        } catch (err: any) {
-          setToast({
-            message: 'Error al registrar cobro: ' + (err.message || 'Error desconocido'),
-            type: 'error',
-          });
-        }
-      },
+  // Registrar una cuota anterior saldada para mostrar confirmación verde arriba sin ocultar el mes actual pendiente
+  const markRecentlySettled = (studentId: string, month: string, amount: number, method: 'TRANSFER' | 'CASH') => {
+    if (month >= selectedMonth) return;
+    setRecentlySettled((prev) => {
+      const existing = prev[studentId] || [];
+      const filtered = existing.filter((entry) => entry.month !== month);
+      return {
+        ...prev,
+        [studentId]: [...filtered, { month, amount, method }].sort((a, b) => a.month.localeCompare(b.month)),
+      };
     });
   };
 
-  // Guardar o modificar pago (soporta volver a 0)
+  // Cobro Rápido Multi-Mes (abre modal rápido preseleccionando el mes solicitado o la cuota más antigua adeudada)
+  const handleQuickPay = (item: StudentPaymentInfo, targetMonthOverride?: string) => {
+    const initialMonth =
+      targetMonthOverride ||
+      (item.previousUnpaidMonths.length > 0 ? item.previousUnpaidMonths[0].month : selectedMonth);
+    setQuickPayModal({ item, month: initialMonth });
+  };
+
+  const handleConfirmQuickPay = async () => {
+    if (!quickPayModal) return;
+    const { item, month } = quickPayModal;
+    const billing = getMonthBillingSummary(item.student, month, item.studentAllPayments);
+    const conceptName = billing.isClaseSueltaStudent
+      ? 'Clase suelta'
+      : billing.isPartial
+        ? 'Cuota Mensual (Saldo)'
+        : 'Cuota Mensual';
+
+    setSubmittingQuickPay(true);
+    try {
+      await savePayment({
+        studentId: item.student.id,
+        month,
+        amount: billing.feeToPay,
+        expectedAmount: billing.expectedAmount,
+        paymentMethod: 'TRANSFER',
+        concept: conceptName,
+        recordedByAdminId: user.id,
+      });
+      setQuickPayModal(null);
+      markRecentlySettled(item.student.id, month, billing.feeToPay, 'TRANSFER');
+      await loadData();
+      const settledLabel = formatMonthLabel(month);
+      setToast({
+        message:
+          month < selectedMonth
+            ? `¡${settledLabel} saldada ($${billing.feeToPay.toLocaleString('es-AR')}) para ${item.student.firstName}!`
+            : `¡Cobro de $${billing.feeToPay.toLocaleString('es-AR')} registrado con éxito para ${item.student.firstName}!`,
+        type: 'success',
+      });
+    } catch (err: any) {
+      setToast({
+        message: 'Error al registrar cobro: ' + (err.message || 'Error desconocido'),
+        type: 'error',
+      });
+    } finally {
+      setSubmittingQuickPay(false);
+    }
+  };
+
+  // Guardar o modificar pago (soporta cambio de período, expectedAmount con mora y volver a 0)
   const handleSavePayment = async () => {
     if (!targetStudent) return;
     setSubmittingPayment(true);
+
+    const targetMonth = modalMonth || selectedMonth;
+    const studentAll = allPayments.filter((p) => p.studentId === targetStudent.id);
+    const billing = getMonthBillingSummary(targetStudent, targetMonth, studentAll);
 
     try {
       if (editingPayment) {
@@ -469,29 +619,48 @@ export const PaymentControlView: React.FC<PaymentControlViewProps> = ({
           // Modificar a monto 0 significa anular este pago
           await deletePayment(editingPayment.id);
         } else {
+          const monthChanged = targetMonth !== editingPayment.month;
           await updatePayment(editingPayment.id, {
+            ...(monthChanged ? { month: targetMonth } : {}),
             amount: amountInput,
+            ...(monthChanged || amountInput === billing.expectedAmount
+              ? { expectedAmount: billing.expectedAmount }
+              : {}),
             paymentMethod: selectedMethod,
             receiptUrl: selectedMethod === 'TRANSFER' ? receiptBase64 : null,
             notes: notesInput.trim() || null,
           });
+          if (monthChanged && targetMonth < selectedMonth) {
+            markRecentlySettled(targetStudent.id, targetMonth, amountInput, selectedMethod);
+          }
         }
       } else {
+        const conceptName = billing.isClaseSueltaStudent ? 'Clase suelta' : 'Cuota Mensual';
         await savePayment({
           studentId: targetStudent.id,
-          month: selectedMonth,
+          month: targetMonth,
           amount: amountInput,
+          expectedAmount: billing.expectedAmount,
           paymentMethod: selectedMethod,
-          concept: 'Cuota Mensual',
+          concept: conceptName,
           receiptUrl: selectedMethod === 'TRANSFER' ? receiptBase64 : null,
           notes: notesInput.trim() || null,
           recordedByAdminId: user.id,
         });
+        if (targetMonth < selectedMonth) {
+          markRecentlySettled(targetStudent.id, targetMonth, amountInput, selectedMethod);
+        }
       }
 
       setPaymentModalOpen(false);
       await loadData();
-      setToast({ message: 'Pago registrado con éxito.', type: 'success' });
+      setToast({
+        message:
+          editingPayment && targetMonth !== editingPayment.month
+            ? `Pago movido a ${formatMonthLabel(targetMonth)} con éxito.`
+            : `Pago de ${formatMonthLabel(targetMonth)} registrado con éxito.`,
+        type: 'success',
+      });
     } catch (err: any) {
       setToast({ message: 'Error al guardar el pago: ' + (err.message || 'Error desconocido'), type: 'error' });
     } finally {
@@ -904,6 +1073,143 @@ export const PaymentControlView: React.FC<PaymentControlViewProps> = ({
                   )}
                 </div>
 
+                {/* Cuotas anteriores pendientes / recién saldadas (1 sub-card compacta por mes, de la más antigua arriba) */}
+                {(() => {
+                  const settledEntries = (recentlySettled[item.student.id] || []).filter(
+                    (s) => s.month < selectedMonth && !item.previousUnpaidMonths.some((u) => u.month === s.month)
+                  );
+                  if (item.previousUnpaidMonths.length === 0 && settledEntries.length === 0) {
+                    return null;
+                  }
+
+                  const prevUnpaidCount = item.previousUnpaidMonths.length;
+                  const totalPrevDebt = item.previousUnpaidMonths.reduce((acc, u) => acc + u.remainingDebt, 0);
+                  const isExpanded = Boolean(expandedPreviousMonths[item.student.id]);
+                  const visibleUnpaid =
+                    isExpanded || prevUnpaidCount <= 2
+                      ? item.previousUnpaidMonths
+                      : item.previousUnpaidMonths.slice(0, 2);
+                  const hiddenCount = prevUnpaidCount - visibleUnpaid.length;
+
+                  type PrevRow =
+                    | { kind: 'unpaid'; month: string; data: PreviousUnpaidMonth }
+                    | { kind: 'settled'; month: string; data: { month: string; amount: number; method: 'TRANSFER' | 'CASH' } };
+
+                  const mergedRows: PrevRow[] = [
+                    ...visibleUnpaid.map((d) => ({ kind: 'unpaid' as const, month: d.month, data: d })),
+                    ...settledEntries.map((s) => ({ kind: 'settled' as const, month: s.month, data: s })),
+                  ].sort((a, b) => a.month.localeCompare(b.month));
+
+                  return (
+                    <div className="mt-3 space-y-2">
+                      <div className="flex items-center justify-between px-1 gap-2">
+                        <span
+                          className={`text-[11px] font-extrabold uppercase tracking-wider ${
+                            prevUnpaidCount > 0 ? 'text-rose-700' : 'text-emerald-700'
+                          }`}
+                        >
+                          {prevUnpaidCount > 0
+                            ? prevUnpaidCount === 1
+                              ? 'Cuota anterior pendiente (1)'
+                              : `Cuotas anteriores pendientes (${prevUnpaidCount})`
+                            : 'Cuotas anteriores saldadas'}
+                        </span>
+                        {prevUnpaidCount > 0 && (
+                          <span className="text-[11px] font-black text-rose-700">
+                            Atrasado: ${totalPrevDebt.toLocaleString('es-AR')}
+                          </span>
+                        )}
+                      </div>
+
+                      {mergedRows.map((row) =>
+                        row.kind === 'unpaid' ? (
+                          <div
+                            key={`prev-unpaid-${row.month}`}
+                            className="rounded-2xl p-3 border border-rose-200 bg-rose-50/60 flex items-center justify-between gap-2 flex-wrap"
+                          >
+                            <div>
+                              <span className="text-[11px] font-extrabold text-rose-700 block leading-none">
+                                Cuota pendiente
+                              </span>
+                              <span className="text-sm font-black text-slate-900 block mt-0.5">
+                                {formatMonthLabel(row.month)}
+                              </span>
+                              <span className="text-xs font-bold text-rose-600">
+                                ${row.data.remainingDebt.toLocaleString('es-AR')} ·{' '}
+                                {row.data.paidAmount > 0 ? 'Saldo pendiente' : 'Vencida (+10%)'}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleQuickPay(item, row.month)}
+                                title={`Cobrar ${formatMonthLabel(row.month)} en 1 clic`}
+                                className="px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-xs shadow-xs active:scale-98 transition-all flex items-center gap-1"
+                              >
+                                <Zap className="w-3.5 h-3.5 text-amber-200 fill-amber-200" />
+                                <span>Cobrar</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleOpenPaymentModal(item, undefined, row.month)}
+                                title={`Opciones para ${formatMonthLabel(row.month)}: efectivo o comprobante`}
+                                className="p-2 rounded-xl bg-white hover:bg-rose-100 text-rose-700 border border-rose-200 transition-colors active:scale-98"
+                              >
+                                <SlidersHorizontal className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div
+                            key={`prev-settled-${row.month}`}
+                            className="rounded-2xl p-2.5 border border-emerald-200 bg-emerald-50/80 flex items-center justify-between gap-2"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="w-6 h-6 rounded-full bg-emerald-600 text-white flex items-center justify-center font-black text-xs shrink-0">
+                                <Check className="w-3.5 h-3.5" />
+                              </span>
+                              <div className="min-w-0">
+                                <span className="text-xs font-black text-emerald-950 block leading-tight truncate">
+                                  {formatMonthLabel(row.month)} — Cuota saldada
+                                </span>
+                                <span className="text-[11px] font-semibold text-emerald-700 block">
+                                  {row.data.method === 'CASH' ? 'Efectivo' : 'Transferencia'} · $0 excedente
+                                </span>
+                              </div>
+                            </div>
+                            <span className="text-xs font-black text-emerald-800 shrink-0">
+                              ${row.data.amount.toLocaleString('es-AR')}
+                            </span>
+                          </div>
+                        )
+                      )}
+
+                      {hiddenCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedPreviousMonths((prev) => ({ ...prev, [item.student.id]: true }))
+                          }
+                          className="w-full py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-extrabold text-[11px] border border-rose-200 transition-colors"
+                        >
+                          Ver {hiddenCount} {hiddenCount === 1 ? 'cuota pendiente más' : 'cuotas pendientes más'}
+                        </button>
+                      )}
+                      {isExpanded && prevUnpaidCount > 2 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedPreviousMonths((prev) => ({ ...prev, [item.student.id]: false }))
+                          }
+                          className="w-full py-1 text-[11px] font-bold text-slate-500 hover:text-slate-700"
+                        >
+                          Ocultar cuotas anteriores extra
+                        </button>
+                      )}
+                    </div>
+                  );
+                })()}
+
                 {/* Info Turno & Cuota */}
                 <div className="bg-slate-50 rounded-2xl p-3 my-3 flex flex-col space-y-1.5 border border-slate-100">
                   <div className="flex items-center gap-1.5 text-slate-500 text-xs">
@@ -1025,7 +1331,7 @@ export const PaymentControlView: React.FC<PaymentControlViewProps> = ({
                     <>
                       {isPartial && (
                         <button
-                          onClick={() => handleQuickPay(item)}
+                          onClick={() => handleQuickPay(item, selectedMonth)}
                           className="flex-1 flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-2xl bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-xs transition-colors active:scale-98 shadow-xs"
                           title="Registrar cobro del saldo restante en 1 clic"
                         >
@@ -1128,10 +1434,203 @@ export const PaymentControlView: React.FC<PaymentControlViewProps> = ({
         </div>
       </div>
 
+      {/* MINI MODAL 0: COBRO RÁPIDO MULTI-MES */}
+      {quickPayModal && (() => {
+        const { item, month } = quickPayModal;
+        const billing = getMonthBillingSummary(item.student, month, item.studentAllPayments);
+        const currentSelectedPaid = item.status === 'PAID' && !item.isPartial;
+
+        // Opciones rápidas: cuotas anteriores adeudadas (más vieja primero) + período actual visto
+        const quickOptions: Array<{
+          month: string;
+          amount: number;
+          isOld: boolean;
+          subLabel: string;
+        }> = [
+          ...item.previousUnpaidMonths.map((u) => ({
+            month: u.month,
+            amount: u.remainingDebt,
+            isOld: true,
+            subLabel: u.paidAmount > 0 ? 'Cuota pendiente · Saldo' : 'Cuota pendiente · Vencida (+10%)',
+          })),
+        ];
+
+        if (!quickOptions.some((o) => o.month === selectedMonth)) {
+          const curBilling = getMonthBillingSummary(item.student, selectedMonth, item.studentAllPayments);
+          quickOptions.push({
+            month: selectedMonth,
+            amount: curBilling.feeToPay,
+            isOld: false,
+            subLabel: currentSelectedPaid
+              ? 'Ya saldada'
+              : curBilling.isOverdue
+                ? 'Cuota pendiente · Vencida (+10%)'
+                : 'Cuota pendiente · Mes actual',
+          });
+        }
+
+        const remainingAfter = [
+          ...item.previousUnpaidMonths.map((u) => u.month),
+          ...(!currentSelectedPaid ? [selectedMonth] : []),
+        ].filter((m, idx, arr) => m !== month && arr.indexOf(m) === idx);
+
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
+            <div className="bg-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-slate-100 flex flex-col space-y-4 max-h-[90vh] overflow-y-auto">
+              <div className="flex items-start justify-between gap-2 pb-2 border-b border-slate-100">
+                <div>
+                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-purple-600 flex items-center gap-1">
+                    <Zap className="w-3.5 h-3.5 text-amber-500 fill-amber-400" />
+                    <span>Cobro Rápido de Cuota</span>
+                  </span>
+                  <h3 className="text-lg font-black text-slate-900 mt-0.5">
+                    {item.student.firstName} {item.student.lastName}
+                  </h3>
+                  <span className="text-[11px] font-semibold text-slate-500">DNI: {item.student.dni}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setQuickPayModal(null)}
+                  className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-500"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Selector de período a cobrar */}
+              <div className="space-y-2">
+                <label className="text-[11px] font-extrabold uppercase text-slate-500 block">
+                  ¿Qué cuota estás cobrando?
+                </label>
+
+                <div className="space-y-1.5">
+                  {quickOptions.map((opt) => {
+                    const isSelected = month === opt.month;
+                    return (
+                      <button
+                        key={opt.month}
+                        type="button"
+                        onClick={() => setQuickPayModal({ item, month: opt.month })}
+                        className={`w-full text-left p-2.5 rounded-2xl border-2 transition-all flex items-center justify-between gap-2 ${
+                          isSelected
+                            ? opt.isOld
+                              ? 'border-rose-500 bg-rose-50 text-rose-950 shadow-xs'
+                              : 'border-purple-600 bg-purple-50 text-purple-950 shadow-xs'
+                            : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-purple-300'
+                        }`}
+                      >
+                        <div>
+                          <span className="text-xs font-black block">{formatMonthLabel(opt.month)}</span>
+                          <span
+                            className={`text-[11px] font-bold block ${
+                              opt.isOld ? 'text-rose-700' : 'text-slate-500'
+                            }`}
+                          >
+                            {opt.subLabel}
+                          </span>
+                        </div>
+                        <span
+                          className={`text-sm font-black ${
+                            opt.isOld ? 'text-rose-800' : 'text-slate-900'
+                          }`}
+                        >
+                          ${opt.amount.toLocaleString('es-AR')}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Selector libre por si quiere otro período */}
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <label htmlFor="quickpay-custom-month" className="text-xs font-bold text-slate-500">
+                    Otro período:
+                  </label>
+                  <input
+                    id="quickpay-custom-month"
+                    aria-label="Otro período"
+                    type="month"
+                    value={month}
+                    onChange={(e) => {
+                      if (e.target.value) setQuickPayModal({ item, month: e.target.value });
+                    }}
+                    className="text-xs font-extrabold text-slate-800 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 outline-none focus:ring-2 focus:ring-purple-500"
+                  />
+                </div>
+              </div>
+
+              {/* Resumen del monto calculado */}
+              <div className="p-3.5 bg-purple-50 rounded-2xl border border-purple-100 flex items-center justify-between gap-2">
+                <div className="flex flex-col">
+                  <span className="text-[10px] font-extrabold text-purple-600 uppercase tracking-wider">
+                    Monto a Registrar
+                  </span>
+                  <span className="text-2xl font-black text-purple-950">
+                    ${billing.feeToPay.toLocaleString('es-AR')}
+                  </span>
+                  <span
+                    className={`text-[11px] font-bold mt-0.5 ${
+                      billing.isOverdue ? 'text-rose-700' : 'text-emerald-700'
+                    }`}
+                  >
+                    {billing.isOverdue
+                      ? 'Incluye 10% recargo por mora ($0 excedente)'
+                      : 'Cuota vigente sin recargo'}
+                  </span>
+                </div>
+                <div className="flex flex-col text-right shrink-0">
+                  <span className="text-[10px] font-extrabold text-slate-500 uppercase tracking-wider">
+                    Medio
+                  </span>
+                  <span className="text-xs font-black text-slate-800">💳 Transferencia</span>
+                </div>
+              </div>
+
+              {/* Aviso de impacto en cuotas restantes */}
+              <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-700 leading-relaxed">
+                {remainingAfter.length > 0 ? (
+                  <span>
+                    Se marcará <strong>{formatMonthLabel(month)}</strong> como saldada ($
+                    {billing.feeToPay.toLocaleString('es-AR')}). Seguirán como cuota pendiente:{' '}
+                    <strong>{remainingAfter.map(formatMonthLabel).join(', ')}</strong>.
+                  </span>
+                ) : (
+                  <span>
+                    ⚡ Se registrará <strong>{formatMonthLabel(month)}</strong> ($
+                    {billing.feeToPay.toLocaleString('es-AR')}) y la alumna quedará <strong>al día</strong>. Si necesitás cobrar en efectivo o adjuntar comprobante, usá el botón de opciones.
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={submittingQuickPay}
+                  onClick={() => setQuickPayModal(null)}
+                  className="flex-1 py-3 px-4 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-extrabold text-xs transition-colors"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={submittingQuickPay}
+                  onClick={handleConfirmQuickPay}
+                  className="flex-1 py-3 px-4 rounded-2xl bg-purple-700 hover:bg-purple-800 text-white font-extrabold text-xs shadow-md shadow-purple-200 transition-all active:scale-95 disabled:opacity-50"
+                >
+                  {submittingQuickPay
+                    ? 'Registrando...'
+                    : `Sí, cobrar $${billing.feeToPay.toLocaleString('es-AR')}`}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* MINI MODAL 1: REGISTRAR / EDITAR PAGO (Estilo Doble Rol VULPIARE) */}
       {paymentModalOpen && targetStudent && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 flex flex-col space-y-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 flex flex-col space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-2 border-b border-slate-100">
               <div>
                 <span className="text-[10px] font-extrabold uppercase tracking-wider text-purple-600 block">
@@ -1167,6 +1666,7 @@ export const PaymentControlView: React.FC<PaymentControlViewProps> = ({
                         type="button"
                         onClick={() => {
                           setEditingPayment(p);
+                          setModalMonth(p.month || selectedMonth);
                           setSelectedMethod(p.paymentMethod);
                           setAmountInput(p.amount);
                           setNotesInput(p.notes || '');
@@ -1187,6 +1687,62 @@ export const PaymentControlView: React.FC<PaymentControlViewProps> = ({
                       </button>
                     ))}
                   </div>
+                </div>
+              );
+            })()}
+
+            {/* Selector de Período / Mes al que corresponde el pago */}
+            {(() => {
+              const info = computedList.find((i) => i.student.id === targetStudent.id);
+              const prevMonthShortcut =
+                info?.previousUnpaidMonths?.[0]?.month || getPreviousMonthKey(selectedMonth);
+              const isMovingMonth = Boolean(editingPayment && modalMonth !== editingPayment.month);
+
+              const handleModalMonthChange = (newMonth: string) => {
+                setModalMonth(newMonth);
+                if (!editingPayment && targetStudent) {
+                  const studentAll = allPayments.filter((p) => p.studentId === targetStudent.id);
+                  const b = getMonthBillingSummary(targetStudent, newMonth, studentAll);
+                  setAmountInput(b.feeToPay);
+                }
+              };
+
+              return (
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="modal-payment-month"
+                    className="text-xs font-extrabold uppercase text-slate-500 block"
+                  >
+                    Período / Mes al que corresponde
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      id="modal-payment-month"
+                      aria-label="Período del pago"
+                      type="month"
+                      value={modalMonth}
+                      onChange={(e) => {
+                        if (e.target.value) handleModalMonthChange(e.target.value);
+                      }}
+                      className="flex-1 px-3 py-2 bg-purple-50 border border-purple-200 rounded-xl text-xs font-black text-purple-950 outline-none focus:ring-2 focus:ring-purple-500"
+                    />
+                    {modalMonth !== prevMonthShortcut && (
+                      <button
+                        type="button"
+                        onClick={() => handleModalMonthChange(prevMonthShortcut)}
+                        className="px-2.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-800 text-[11px] font-extrabold whitespace-nowrap transition-colors"
+                      >
+                        {editingPayment ? 'Pasar a ' : ''}
+                        {formatMonthLabel(prevMonthShortcut).split(' ')[0]}
+                      </button>
+                    )}
+                  </div>
+                  {isMovingMonth && editingPayment && (
+                    <p className="text-[11px] font-bold text-purple-800 bg-purple-50 border border-purple-200 rounded-xl p-2">
+                      ✨ Al guardar, este pago se moverá de <strong>{formatMonthLabel(editingPayment.month)}</strong> a{' '}
+                      <strong>{formatMonthLabel(modalMonth)}</strong> sin tener que anularlo ni volverlo a cargar.
+                    </p>
+                  )}
                 </div>
               );
             })()}
@@ -1319,7 +1875,7 @@ export const PaymentControlView: React.FC<PaymentControlViewProps> = ({
                   type="button"
                   onClick={() => {
                     setPaymentModalOpen(false);
-                    onNavigateToRegisterPayment(targetStudent.id, selectedMonth);
+                    onNavigateToRegisterPayment(targetStudent.id, modalMonth || selectedMonth);
                   }}
                   className="text-[11px] font-bold text-purple-700 hover:text-purple-900 hover:underline"
                 >

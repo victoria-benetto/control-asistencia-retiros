@@ -288,6 +288,187 @@ describe('PaymentControlView Component Integration Tests', () => {
       expect(screen.queryByText(/Vence el 10/i)).not.toBeInTheDocument();
     });
   });
+
+  it('shows previous unpaid month sub-cards, preselects oldest debt in Cobro Rápido with expectedAmount, and keeps current month pending after settling', async () => {
+    const sofiaDebt: Student = {
+      id: 'st-sofia-debt',
+      firstName: 'Sofía',
+      lastName: 'Martínez',
+      dni: '44123456',
+      shift: 'Martes y Jueves de 16 a 18',
+      status: 'ACTIVE',
+      plan: 'TRES_VECES',
+      monthlyFee: 40000,
+      createdAt: '2026-10-15T12:00:00.000Z',
+      authorizedPeople: [],
+    };
+    const macaCurrentOnly: Student = {
+      id: 'st-maca-clean',
+      firstName: 'Maca',
+      lastName: 'Pérez',
+      dni: '46321789',
+      shift: 'Lunes, miércoles y viernes de 17:30 a 19',
+      status: 'ACTIVE',
+      plan: 'TRES_VECES',
+      monthlyFee: 40000,
+      createdAt: `${currentMonthStr}-01T12:00:00.000Z`,
+      authorizedPeople: [],
+    };
+
+    const dynamicPayments: PaymentRecord[] = [];
+
+    vi.restoreAllMocks();
+    global.fetch = vi.fn().mockImplementation((url: string, opts?: any) => {
+      if (url.includes('/api/students/shifts')) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ['Martes y Jueves de 16 a 18', 'Lunes, miércoles y viernes de 17:30 a 19'],
+        });
+      }
+      if (url.includes('/api/students')) {
+        return Promise.resolve({ ok: true, json: async () => [sofiaDebt, macaCurrentOnly] });
+      }
+      if (url.includes('/api/payments') && opts?.method === 'POST') {
+        const body = JSON.parse(opts.body);
+        const created: PaymentRecord = {
+          id: `pay-${dynamicPayments.length + 1}`,
+          ...body,
+          paidAt: new Date().toISOString(),
+        };
+        dynamicPayments.push(created);
+        return Promise.resolve({ ok: true, json: async () => created });
+      }
+      if (url.includes('/api/payments')) {
+        return Promise.resolve({ ok: true, json: async () => [...dynamicPayments] });
+      }
+      return Promise.resolve({ ok: true, json: async () => ({}) });
+    });
+
+    render(<PaymentControlView user={superAdminUser} />);
+
+    // Sofía (alta Oct 2026, sin pagos en Nov 2026) debe mostrar sub-card de Noviembre 2026 pendiente
+    await waitFor(() => {
+      expect(screen.getByText(/Sofía Martínez/i)).toBeInTheDocument();
+      expect(screen.getByText(/Maca Pérez/i)).toBeInTheDocument();
+      expect(screen.getByText(/Noviembre de 2026/i)).toBeInTheDocument();
+      expect(screen.getByText(/^Cuota pendiente$/i)).toBeInTheDocument();
+    });
+
+    // Abrir Cobro Rápido de Sofía -> debe preseleccionar Noviembre ($44.000 con mora)
+    const quickPayButtons = screen.getAllByRole('button', { name: /Cobro Rápido/i });
+    fireEvent.click(quickPayButtons[0]);
+
+    await waitFor(() => {
+      expect(screen.getByText(/¿Qué cuota estás cobrando\?/i)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Sí, cobrar \$44\.000/i })).toBeInTheDocument();
+    });
+
+    // Confirmar cobro de Noviembre
+    fireEvent.click(screen.getByRole('button', { name: /Sí, cobrar \$44\.000/i }));
+
+    await waitFor(() => {
+      expect(global.fetch).toHaveBeenCalledWith(
+        '/api/payments',
+        expect.objectContaining({
+          method: 'POST',
+          body: expect.stringContaining('"month":"2026-11"'),
+        })
+      );
+      expect(global.fetch).toHaveBeenCalledWith(
+        '/api/payments',
+        expect.objectContaining({
+          method: 'POST',
+          body: expect.stringContaining('"expectedAmount":44000'),
+        })
+      );
+      expect(global.fetch).toHaveBeenCalledWith(
+        '/api/payments',
+        expect.objectContaining({
+          method: 'POST',
+          body: expect.stringContaining('"amount":44000'),
+        })
+      );
+    });
+
+    // Debe mostrar la confirmación verde de Noviembre saldada Y mantener Diciembre pendiente (Cobro Rápido sigue visible)
+    await waitFor(() => {
+      expect(screen.getByText(/Noviembre de 2026 — Cuota saldada/i)).toBeInTheDocument();
+      expect(screen.getAllByRole('button', { name: /Cobro Rápido/i }).length).toBe(2);
+    });
+  });
+
+  it('allows moving an existing payment to a previous month from Editar Pago modal', async () => {
+    const valentina: Student = {
+      id: 'st-val-move',
+      firstName: 'Valentina',
+      lastName: 'Gómez',
+      dni: '45987654',
+      shift: 'Lunes y miércoles de 8 a 10',
+      status: 'ACTIVE',
+      plan: 'TRES_VECES',
+      monthlyFee: 40000,
+      createdAt: '2026-10-01T12:00:00.000Z',
+      authorizedPeople: [],
+    };
+    const decPayment: PaymentRecord = {
+      id: 'pay-val-dec',
+      studentId: 'st-val-move',
+      month: currentMonthStr,
+      amount: 44000,
+      expectedAmount: 40000,
+      paymentMethod: 'TRANSFER',
+      concept: 'Cuota Mensual',
+      paidAt: new Date().toISOString(),
+    };
+
+    vi.restoreAllMocks();
+    global.fetch = vi.fn().mockImplementation((url: string, opts?: any) => {
+      if (url.includes('/api/students/shifts')) {
+        return Promise.resolve({ ok: true, json: async () => ['Lunes y miércoles de 8 a 10'] });
+      }
+      if (url.includes('/api/students')) {
+        return Promise.resolve({ ok: true, json: async () => [valentina] });
+      }
+      if (url.includes('/api/payments/pay-val-dec') && opts?.method === 'PUT') {
+        return Promise.resolve({ ok: true, json: async () => ({ ...decPayment, ...JSON.parse(opts.body) }) });
+      }
+      if (url.includes('/api/payments')) {
+        return Promise.resolve({ ok: true, json: async () => [decPayment] });
+      }
+      return Promise.resolve({ ok: true, json: async () => ({}) });
+    });
+
+    render(<PaymentControlView user={superAdminUser} />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Valentina Gómez/i)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Editar Pago/i })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Editar Pago/i }));
+
+    const monthInput = await screen.findByLabelText(/Período del pago/i);
+    fireEvent.change(monthInput, { target: { value: '2026-11' } });
+
+    fireEvent.click(screen.getByRole('button', { name: /Actualizar Pago/i }));
+
+    await waitFor(() => {
+      expect(global.fetch).toHaveBeenCalledWith(
+        '/api/payments/pay-val-dec',
+        expect.objectContaining({
+          method: 'PUT',
+          body: expect.stringContaining('"month":"2026-11"'),
+        })
+      );
+      expect(global.fetch).toHaveBeenCalledWith(
+        '/api/payments/pay-val-dec',
+        expect.objectContaining({
+          method: 'PUT',
+          body: expect.stringContaining('"expectedAmount":44000'),
+        })
+      );
+    });
+  });
 });
 
 describe('RegisterPaymentView Component Integration Tests', () => {

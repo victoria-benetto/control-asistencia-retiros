@@ -344,4 +344,42 @@ describe('Payment System Unit Tests: Trazabilidad, Excedentes, Modificación y A
     // Tanto Noviembre como Diciembre vuelven a estar totalmente en 0
     expect(mockDatabase).toHaveLength(0);
   });
+
+  it('9. Reasignación de mes (PUT /api/payments/:id con month): mueve $44.000 de Diciembre a Noviembre y elimina excedente accidental de Enero', async () => {
+    // 1. Pago cargado por error en Diciembre ($44.000 sobre cuota $40.000 -> genera excedente $4.000 en Enero)
+    await request(testApp)
+      .post('/api/payments')
+      .send({
+        studentId: 'student-100',
+        month: '2026-12',
+        amount: 44000,
+        expectedAmount: 40000,
+        paymentMethod: 'TRANSFER',
+      });
+
+    const decPayment = mockDatabase.find((p) => p.month === '2026-12');
+    expect(decPayment).toBeDefined();
+    expect(mockDatabase.find((p) => p.month === '2027-01')).toBeDefined();
+
+    // 2. Mover el pago a Noviembre (cuota vencida con mora $44.000)
+    const moveRes = await request(testApp)
+      .put(`/api/payments/${decPayment.id}`)
+      .send({
+        month: '2026-11',
+        amount: 44000,
+        expectedAmount: 44000,
+      });
+
+    expect(moveRes.status).toBe(200);
+    expect(moveRes.body.month).toBe('2026-11');
+    expect(moveRes.body.amount).toBe(44000);
+    expect(moveRes.body.expectedAmount).toBe(44000);
+    expect(moveRes.body.remainingDebt).toBe(0);
+    expect(moveRes.body.isPartial).toBe(false);
+
+    // Diciembre queda sin pagos (pendiente de cobrar) y el excedente accidental de Enero fue eliminado
+    expect(mockDatabase.filter((p) => p.month === '2026-12')).toHaveLength(0);
+    expect(mockDatabase.filter((p) => p.month === '2027-01')).toHaveLength(0);
+    expect(mockDatabase.filter((p) => p.month === '2026-11')).toHaveLength(1);
+  });
 });
