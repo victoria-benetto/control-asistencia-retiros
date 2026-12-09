@@ -91,8 +91,8 @@ describe('Security Test Suite — AuthN, AuthZ, Data Protection & Injection', ()
     });
 
     it('compares secrets in constant time with safeStringEqual', () => {
-      expect(safeStringEqual('Vulpiare2026!', 'Vulpiare2026!')).toBe(true);
-      expect(safeStringEqual('Vulpiare2026!', 'Vulpiare2026?')).toBe(false);
+      expect(safeStringEqual('DemoSecretToken!2026', 'DemoSecretToken!2026')).toBe(true);
+      expect(safeStringEqual('DemoSecretToken!2026', 'DemoSecretToken?2026')).toBe(false);
       expect(safeStringEqual('short', 'much-longer-secret')).toBe(false);
     });
   });

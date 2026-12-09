@@ -4,16 +4,15 @@ declare global {
   var prismaSingleton: PrismaClient | undefined;
 }
 
-const SUPABASE_PROJECT_REF = process.env.SUPABASE_PROJECT_REF || 'taxecszkxqwtnxiglwbu';
-
 export function sanitizeDatabaseUrl(url?: string): string {
   const targetUrl = url || process.env.DATABASE_URL;
   if (!targetUrl || targetUrl.trim() === '') {
     console.warn('⚠️ DATABASE_URL no está configurada en las variables de entorno.');
     return '';
   }
-  if (targetUrl.includes('postgres:') && !targetUrl.includes(`postgres.${SUPABASE_PROJECT_REF}:`)) {
-    return targetUrl.replace('postgres:', `postgres.${SUPABASE_PROJECT_REF}:`);
+  const projectRef = (process.env.SUPABASE_PROJECT_REF || '').trim();
+  if (projectRef && targetUrl.includes('postgres:') && !targetUrl.includes(`postgres.${projectRef}:`)) {
+    return targetUrl.replace('postgres:', `postgres.${projectRef}:`);
   }
   return targetUrl;
 }

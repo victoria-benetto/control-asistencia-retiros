@@ -1,5 +1,5 @@
 // VULPIARE Progressive Web App - Service Worker
-const CACHE_NAME = 'vulpiare-pwa-v5';
+const CACHE_NAME = 'vulpiare-pwa-v6';
 
 const STATIC_ASSETS = [
   '/',
@@ -11,10 +11,7 @@ const STATIC_ASSETS = [
   '/pwa-512-v3.png',
   '/pwa-192-maskable-v3.png',
   '/pwa-512-maskable-v3.png',
-  '/apple-touch-icon-v3.png',
-  '/pwa-192.png',
-  '/pwa-512.png',
-  '/apple-touch-icon.png'
+  '/apple-touch-icon-v3.png'
 ];
 
 // 1. Install Event: Cache essential shell and immediately activate

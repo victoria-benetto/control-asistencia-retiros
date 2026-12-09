@@ -241,8 +241,8 @@ test.describe('VULPIARE — E2E Critical User Journeys (Mobile 430x932)', () => 
             token: MOCK_JWT,
             user: {
               id: 'admin-1',
-              dni: '44122509',
-              fullName: 'Victoria',
+              dni: '99000111',
+              fullName: 'Admin Demo',
               role: 'SUPER_ADMIN',
               permissions: { canAttendance: true, canPickups: true, canHistory: true },
             },
@@ -284,10 +284,10 @@ test.describe('VULPIARE — E2E Critical User Journeys (Mobile 430x932)', () => 
     });
 
     await page.goto('/');
-    await page.locator('#dni').fill('44122509');
+    await page.locator('#dni').fill('99000111');
     await page.getByRole('button', { name: /ingresar/i }).click();
 
-    await page.locator('input[type="password"]').fill('Vulpiare2026!');
+    await page.locator('input[type="password"]').fill('DemoSuperAdmin#2026');
     await page.getByRole('button', { name: /iniciar sesión|ingresar|entrar/i }).click();
 
     await expect(page.getByRole('heading', { name: 'Tomar Asistencia' })).toBeVisible();

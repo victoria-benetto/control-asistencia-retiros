@@ -2,7 +2,6 @@ import { Router, Request, Response } from 'express';
 import { prisma } from '../utils/prisma';
 import {
   signAuthToken,
-  safeStringEqual,
   verifyPassword,
   hashPassword,
   isPasswordHashed,
@@ -29,7 +28,7 @@ const router = Router();
  *             properties:
  *               dni:
  *                 type: string
- *                 example: "44122509"
+ *                 example: "30123456"
  *               password:
  *                 type: string
  *               roleChoice:
@@ -94,16 +93,14 @@ router.post('/login', loginRateLimiter, async (req: Request, res: Response) => {
       }
 
       const cleanPassword = password.trim();
-      const superAdminPass = process.env.SUPER_ADMIN_PASSWORD || 'Vulpiare2026!';
-      const defaultTeacherPass = process.env.DEFAULT_TEACHER_PASSWORD || '123456';
+      const envFallbackPass =
+        adminUser.role === 'SUPER_ADMIN'
+          ? (process.env.SUPER_ADMIN_PASSWORD || '').trim()
+          : (process.env.DEFAULT_TEACHER_PASSWORD || '').trim();
 
-      // Validación de contraseña en tiempo constante (soporta hash scrypt$ y legacy texto plano)
-      const expectedPassword = adminUser.password
-        ? adminUser.password
-        : (adminUser.role === 'SUPER_ADMIN' || adminUser.dni === '44122509')
-          ? superAdminPass
-          : defaultTeacherPass;
-      const validPassword = verifyPassword(cleanPassword, expectedPassword);
+      // Validación de contraseña en tiempo constante (soporta hash scrypt$ y migración legacy; fail-closed sin credenciales hardcodeadas)
+      const expectedPassword = adminUser.password?.trim() || envFallbackPass;
+      const validPassword = Boolean(expectedPassword) && verifyPassword(cleanPassword, expectedPassword);
 
       if (!validPassword) {
         recordFailedLoginAttempt(req);
@@ -187,64 +184,8 @@ router.post('/login', loginRateLimiter, async (req: Request, res: Response) => {
     }
   } catch (dbError: any) {
     console.warn('⚠️ Error de conexión en login:', dbError?.message || dbError);
-  }
-
-  // 🛡️ FALLBACKS DE SEGURIDAD PARA TESTING EN CASO DE LATENCIA DE RED
-  if (cleanDni === '44122509') {
-    if (!password) {
-      return res.json({ type: 'PASSWORD_REQUIRED', fullName: 'Victoria', role: 'SUPER_ADMIN' });
-    }
-    const superAdminPass = process.env.SUPER_ADMIN_PASSWORD || 'Vulpiare2026!';
-    if (!safeStringEqual(password.trim(), superAdminPass)) {
-      recordFailedLoginAttempt(req);
-      return res.status(401).json({ error: 'Contraseña incorrecta.' });
-    }
-    clearFailedLoginAttempts(req);
-    const token = signAuthToken({
-      sub: 'super-admin-victoria-44122509',
-      role: 'SUPER_ADMIN',
-      dni: '44122509',
-      fullName: 'Victoria',
-    });
-    return res.json({
-      type: 'ADMIN',
-      token,
-      user: {
-        id: 'super-admin-victoria-44122509',
-        dni: '44122509',
-        fullName: 'Victoria',
-        role: 'SUPER_ADMIN',
-        permissions: { canAttendance: true, canPickups: true, canHistory: true },
-      },
-    });
-  }
-
-  if (cleanDni === '43213538') {
-    if (!password) {
-      return res.json({ type: 'PASSWORD_REQUIRED', fullName: 'Profe María', role: 'ADMIN' });
-    }
-    const defaultTeacherPass = process.env.DEFAULT_TEACHER_PASSWORD || '123456';
-    if (!safeStringEqual(password.trim(), defaultTeacherPass)) {
-      recordFailedLoginAttempt(req);
-      return res.status(401).json({ error: 'Contraseña incorrecta.' });
-    }
-    clearFailedLoginAttempts(req);
-    const token = signAuthToken({
-      sub: 'admin-maria-43213538',
-      role: 'ADMIN',
-      dni: '43213538',
-      fullName: 'Profe María',
-    });
-    return res.json({
-      type: 'ADMIN',
-      token,
-      user: {
-        id: 'admin-maria-43213538',
-        dni: '43213538',
-        fullName: 'Profe María',
-        role: 'ADMIN',
-        permissions: { canAttendance: true, canPickups: true, canHistory: true },
-      },
+    return res.status(503).json({
+      error: 'El servicio de autenticación no está disponible temporalmente. Intentá nuevamente en unos segundos.',
     });
   }
 

@@ -8,3 +8,5 @@ data_*.json
 .DS_Store
 test-results
 playwright-report
+videos/
+PROJECT_MEMORY.md

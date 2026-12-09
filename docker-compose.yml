@@ -1,9 +1,7 @@
-version: '3.8'
-
 services:
   postgres:
     image: postgres:15-alpine
-    container_name: friendly_curie_postgres
+    container_name: vulpiare_postgres
     restart: always
     environment:
       POSTGRES_USER: postgres
