@@ -2,7 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { X, Calendar, Clock, CheckCircle2, AlertCircle, RotateCw } from 'lucide-react';
 import { Student, AttendanceRecord, OFFICIAL_SHIFTS } from '../../types';
 import { requestMakeupClass } from '../../services/api';
-import { studentAttendsShift, isMakeupDisabledShift, isStudentMakeupDisabled, getMakeupWindowStartDate } from '../../utils/plans';
+import { studentAttendsShift, isMakeupDisabledShift, isStudentMakeupDisabled, getMakeupWindowStartDate, getTodayLocalIso, formatShiftLabel, MAKEUP_WINDOW_DAYS } from '../../utils/plans';
 
 interface MakeupClassModalProps {
   isOpen: boolean;
@@ -33,14 +33,15 @@ export const MakeupClassModal: React.FC<MakeupClassModalProps> = ({
   const pendingMakeup = (student.attendances || []).find((a) => a.isMakeup && a.status === 'PENDING');
   const hasPendingMakeup = Boolean(pendingMakeup);
 
-  // 🔒 REGLA: Las ausencias se pueden recuperar dentro de los últimos 40 días corridos
+  // 🔒 REGLA: Las ausencias se pueden recuperar desde hoy hasta 30 días corridos hacia atrás
+  const todayStr = useMemo(() => getTodayLocalIso(), []);
   const makeupWindowStart = useMemo(() => getMakeupWindowStartDate(), []);
 
   const eligibleAbsences = useMemo(() => {
     return (student.attendances || []).filter(
-      (a) => a.status === 'ABSENT' && !a.isMakeup && a.date >= makeupWindowStart
+      (a) => a.status === 'ABSENT' && !a.isMakeup && a.date >= makeupWindowStart && a.date <= todayStr
     );
-  }, [student.attendances, makeupWindowStart]);
+  }, [student.attendances, makeupWindowStart, todayStr]);
 
   const completedMakeups = useMemo(() => {
     return (student.attendances || []).filter(
@@ -200,7 +201,7 @@ export const MakeupClassModal: React.FC<MakeupClassModalProps> = ({
               ⚠️ Ya tenés un recuperatorio agendado
             </p>
             <p className="text-[11px] text-amber-800 font-medium">
-              Turno: <strong>{pendingMakeup?.makeupShift || pendingMakeup?.shift}</strong> • Fecha: <strong>{pendingMakeup?.date}</strong>.
+              Turno: <strong>{formatShiftLabel(pendingMakeup?.makeupShift || pendingMakeup?.shift)}</strong> • Fecha: <strong>{pendingMakeup?.date}</strong>.
               <br />
               Solo podés tener 1 clase para recuperar agendada a la vez. Si te equivocaste de fecha, cancelala desde tu inicio para elegir otra.
             </p>
@@ -213,7 +214,7 @@ export const MakeupClassModal: React.FC<MakeupClassModalProps> = ({
               ⚠️ Sin ausencias recuperables
             </p>
             <p className="text-[11px] text-amber-800 font-medium">
-              Solo se pueden recuperar clases ausentes registradas en los últimos 40 días.
+              Solo se pueden recuperar clases ausentes registradas en los últimos {MAKEUP_WINDOW_DAYS} días.
             </p>
           </div>
         )}
@@ -242,7 +243,7 @@ export const MakeupClassModal: React.FC<MakeupClassModalProps> = ({
                   >
                     <div className="min-w-0">
                       <p className={`text-xs font-extrabold ${isSelected ? 'text-purple-950 font-black' : 'text-slate-800'}`}>
-                        {sh}
+                        {formatShiftLabel(sh)}
                       </p>
                       {isHabitual && (
                         <span className="text-[10px] text-purple-700 font-bold bg-purple-100 px-2 py-0.5 rounded-full inline-block mt-1">

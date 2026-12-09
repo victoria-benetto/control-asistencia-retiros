@@ -17,7 +17,7 @@ import {
 } from '../../services/api';
 import { TodayStudentAttendance, AdminUser, Student, OFFICIAL_SHIFTS, ShiftAssistant, ClassCancellationAdmin } from '../../types';
 import { getDefaultShiftForDate, isShiftMatchingDay } from '../../utils/shiftUtils';
-import { studentAttendsShift } from '../../utils/plans';
+import { studentAttendsShift, formatShiftLabel } from '../../utils/plans';
 import { CancelClassModal, RescheduleClassModal, formatDateNiceAR } from './ClassCancellationModals';
 import { ClassCancellationCard } from './ClassCancellationCard';
 
@@ -521,7 +521,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
               >
                 {OFFICIAL_SHIFTS.map((sh) => (
                   <option key={sh} value={sh}>
-                    {sh}
+                    {formatShiftLabel(sh)}
                   </option>
                 ))}
               </select>
@@ -619,8 +619,8 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
                   Clase de recuperación programada hoy
                 </span>
                 <p className="text-sm font-black text-purple-950">
-                  {rec.originalShift} · {rec.rescheduledStartTime}
-                  {rec.rescheduledEndTime ? ` a ${rec.rescheduledEndTime} hs` : ' hs'}
+                  {formatShiftLabel(rec.originalShift)} · {rec.rescheduledStartTime}
+                  {rec.rescheduledEndTime ? ` a ${rec.rescheduledEndTime} hs.` : ' hs.'}
                 </p>
                 <p className="text-xs font-semibold text-purple-800">
                   Recupera la clase cancelada del {formatDateNiceAR(rec.originalDate)} ({rec.reason})
@@ -654,8 +654,8 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
                 : ' hs'}
             </h3>
             <p className="text-xs text-purple-200 font-semibold">
-              Recupera: {formatDateNiceAR(data.activeRecoveryCancellation.originalDate)} · {data.activeRecoveryCancellation.originalShift}
-              {!data.pickupEnabled && ' · Sin registro de retiros (solo turno 16:45 a 18)'}
+              Recupera: {formatDateNiceAR(data.activeRecoveryCancellation.originalDate)} · {formatShiftLabel(data.activeRecoveryCancellation.originalShift)}
+              {!data.pickupEnabled && ' · Sin registro de retiros (solo turno 16:45 a 18 hs.)'}
             </p>
           </div>
           <button
@@ -854,7 +854,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
                     </p>
                     {isActuallyMakeup && (
                       <p className="text-xs text-purple-800 font-extrabold mt-1 bg-purple-100/80 px-2.5 py-1 rounded-xl border border-purple-200">
-                        🔄 La alumna recupera una clase en el turno: <span className="underline">{makeupShift || shift}</span> (Turno habitual: {student.shift})
+                        🔄 La alumna recupera una clase en el turno: <span className="underline">{formatShiftLabel(makeupShift || shift)}</span> (Turno habitual: {formatShiftLabel(student.shift)})
                         {status === 'PENDING' && ' • ⏳ Marcá si asistió o faltó'}
                       </p>
                     )}
@@ -929,7 +929,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
               Agregar Alumna de Recuperatorio
             </h3>
             <p className="text-xs text-slate-500 font-medium mb-4">
-              Buscá una alumna de otro turno para agregarla a la asistencia de hoy en {shift}.
+              Buscá una alumna de otro turno para agregarla a la asistencia de hoy en {formatShiftLabel(shift)}.
             </p>
 
             {/* Buscador */}
@@ -974,7 +974,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
                           {st.firstName} {st.lastName}
                         </p>
                         <p className="text-[11px] text-slate-400 font-medium">
-                          DNI: {st.dni} | Turno habitual: <span className="font-bold text-slate-600">{st.shift}</span>
+                          DNI: {st.dni} | Turno habitual: <span className="font-bold text-slate-600">{formatShiftLabel(st.shift)}</span>
                         </p>
                       </div>
 
@@ -1015,7 +1015,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
               <span>Agregar Profesora Acompañante / Ayudante</span>
             </h3>
             <p className="text-xs text-slate-500 font-medium mb-4">
-              Seleccioná una profesora para registrar que acompañó o ayudó en esta clase ({shift}).
+              Seleccioná una profesora para registrar que acompañó o ayudó en esta clase ({formatShiftLabel(shift)}).
             </p>
 
             {loadingTeachers ? (
@@ -1090,7 +1090,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
         title="¿Restaurar esta clase?"
         message={
           restoreTarget
-            ? `Se reactivará la clase del ${formatDateNiceAR(restoreTarget.originalDate)} (${restoreTarget.originalShift}) y se notificará por Push a las familias que la clase se dicta con normalidad.`
+            ? `Se reactivará la clase del ${formatDateNiceAR(restoreTarget.originalDate)} (${formatShiftLabel(restoreTarget.originalShift)}) y se notificará por Push a las familias que la clase se dicta con normalidad.`
             : ''
         }
         confirmText="Sí, restaurar clase"

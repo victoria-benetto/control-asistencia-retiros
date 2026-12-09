@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { CheckCircle2, Clock, AlertCircle, Bell, X } from 'lucide-react';
 import { Student, AttendanceRecord, PaymentRecord, PaymentConcept, ClassCancellationParent, RsvpResponse } from '../../types';
-import { isNonCuotaConcept, isClaseSueltaConcept, calculatePreviousUnpaidMonths, getMakeupWindowStartDate } from '../../utils/plans';
+import { isNonCuotaConcept, isClaseSueltaConcept, calculatePreviousUnpaidMonths, getMakeupWindowStartDate, formatShiftLabel } from '../../utils/plans';
 import { getPayments, getPaymentConcepts, cancelMakeupClass, getStudentAttendances, getStudentById, acceptStudentTerms, getStudentClassCancellations, submitRecoveryRsvp } from '../../services/api';
 import { TermsAndConditionsModal } from './TermsAndConditionsModal';
 import { ParentHeader } from './ParentHeader';
@@ -518,10 +518,10 @@ export const ParentPortal: React.FC<ParentPortalProps> = ({ student, onLogout })
   }, [payments, currentMonthStr, defaultMonthlyFee, currentStudent.monthlyFee]);
 
   const monthlyMetrics = useMemo(() => {
-    // 🔒 REGLA: Las ausencias se pueden recuperar dentro de los últimos 40 días corridos
+    // 🔒 REGLA: Las ausencias se pueden recuperar desde hoy hasta 30 días corridos hacia atrás
     const makeupWindowStart = getMakeupWindowStartDate(now);
     const eligibleAbsences = localAttendances.filter((a) =>
-      a.status === 'ABSENT' && !a.isMakeup && a.date >= makeupWindowStart
+      a.status === 'ABSENT' && !a.isMakeup && a.date >= makeupWindowStart && a.date <= todayDateStr
     );
     const completedMakeups = localAttendances.filter((a) =>
       a.isMakeup && a.status === 'PRESENT' && a.date >= makeupWindowStart
@@ -739,7 +739,7 @@ export const ParentPortal: React.FC<ParentPortalProps> = ({ student, onLogout })
         isOpen={Boolean(recordToCancel)}
         onClose={() => setRecordToCancel(null)}
         onConfirm={executeCancelMakeup}
-        shiftName={recordToCancel?.makeupShift || recordToCancel?.shift}
+        shiftName={formatShiftLabel(recordToCancel?.makeupShift || recordToCancel?.shift)}
         dateStr={recordToCancel?.date ? formatDateNice(recordToCancel.date) : undefined}
         isCancelling={isCancelling}
       />

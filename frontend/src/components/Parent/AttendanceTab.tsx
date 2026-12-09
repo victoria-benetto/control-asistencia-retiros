@@ -12,7 +12,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { Student, AttendanceRecord, ClassCancellationParent } from '../../types';
-import { isStudentMakeupDisabled } from '../../utils/plans';
+import { isStudentMakeupDisabled, formatShiftLabel } from '../../utils/plans';
 
 interface AttendanceTabProps {
   student: Student;
@@ -161,7 +161,7 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
                     {formatDateNice(c.originalDate)}
                   </h4>
                   <p className="text-xs text-slate-600 font-medium">
-                    Turno: <strong>{c.originalShift}</strong>
+                    Turno: <strong>{formatShiftLabel(c.originalShift)}</strong>
                   </p>
                 </div>
                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 font-extrabold text-[11px] border border-amber-300 shrink-0">
@@ -214,7 +214,7 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
                       {formatDateNice(record.date)}
                     </h4>
                     <p className="text-xs text-slate-500 font-medium">
-                      Turno: <strong>{record.makeupShift || record.shift || student.shift}</strong>
+                      Turno: <strong>{formatShiftLabel(record.makeupShift || record.shift || student.shift)}</strong>
                     </p>
                     {record.classCancellationId && (
                       <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full bg-purple-100 text-purple-800 text-[10px] font-black">
@@ -250,7 +250,7 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
                         <span>Clase de Recuperación Agendada</span>
                       </p>
                       <p className="text-[11px] text-purple-800 font-medium mt-0.5">
-                        Turno: <strong>{record.makeupShift || record.shift}</strong>
+                        Turno: <strong>{formatShiftLabel(record.makeupShift || record.shift)}</strong>
                         {isPending && ' • Pendiente de marcar asistencia por la profesora'}
                       </p>
                     </div>

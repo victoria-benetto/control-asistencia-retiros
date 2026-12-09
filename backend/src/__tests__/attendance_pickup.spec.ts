@@ -419,7 +419,7 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
     }
   }, 20000);
 
-  it('POST /api/attendance/makeup-request enforces the 40-day rolling absence window', async () => {
+  it('POST /api/attendance/makeup-request enforces the 30-day rolling absence window', async () => {
     const testShift = 'Lunes y miércoles de 8 a 10';
     const makeupShift = 'Martes y Jueves de 16 a 18';
     const testDni = `94${Date.now().toString().slice(-6)}`;
@@ -435,7 +435,7 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
       .set('Authorization', superAdminAuth)
       .send({
         firstName: 'Mía',
-        lastName: 'Ventana40Dias',
+        lastName: 'Ventana30Dias',
         dni: testDni,
         shift: testShift,
         status: 'ACTIVE',
@@ -443,7 +443,7 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
     const studentId = sRes.body.id;
 
     try {
-      // 1. Ausencia vieja de hace 45 días -> NO debe habilitar recuperatorio
+      // 1. Ausencia vieja de hace 35 días -> NO debe habilitar recuperatorio (límite 30 días)
       const parentAuth = `Bearer ${signAuthToken({
         sub: studentId,
         role: 'PARENT',
@@ -457,7 +457,7 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
         .send({
           studentId,
           status: 'ABSENT',
-          date: formatDaysAgo(45),
+          date: formatDaysAgo(35),
           shift: testShift,
         });
 
@@ -470,7 +470,7 @@ describe('Attendance & Pickup Flow Integration Tests', () => {
           shift: makeupShift,
         });
       expect(oldRes.status).toBe(400);
-      expect(oldRes.body.error).toContain('40 días');
+      expect(oldRes.body.error).toContain('30 días');
 
       // 2. Ausencia reciente de hace 20 días -> SÍ habilita recuperatorio
       await request(app)

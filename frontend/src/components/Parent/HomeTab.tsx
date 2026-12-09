@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { Student, AttendanceRecord, ClassCancellationParent, RsvpResponse } from '../../types';
 import { PaymentReminderInfo } from '../../utils/paymentNotifications';
-import { isStudentMakeupDisabled, getMakeupWindowStartDate } from '../../utils/plans';
+import { isStudentMakeupDisabled, getMakeupWindowStartDate, getTodayLocalIso, formatShiftLabel, MAKEUP_WINDOW_DAYS } from '../../utils/plans';
 import { ParentTab } from './BottomNav';
 import { ClassCancellationBanner } from './ClassCancellationBanner';
 
@@ -65,12 +65,13 @@ export const HomeTab: React.FC<HomeTabProps> = ({
 
   const now = new Date();
   const currentMonthStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const todayStr = getTodayLocalIso(now);
   const makeupWindowStart = getMakeupWindowStartDate(now);
 
-  // Métricas del mes y ventana móvil de 40 días para recuperatorios
+  // Métricas del mes y ventana móvil de 30 días (desde hoy hacia atrás) para recuperatorios
   const monthlyMetrics = useMemo(() => {
     const eligibleAbsences = (student.attendances || []).filter(
-      (a) => a.status === 'ABSENT' && !a.isMakeup && a.date >= makeupWindowStart
+      (a) => a.status === 'ABSENT' && !a.isMakeup && a.date >= makeupWindowStart && a.date <= todayStr
     );
     const completedMakeups = (student.attendances || []).filter(
       (a) => a.isMakeup && a.status === 'PRESENT' && a.date >= makeupWindowStart
@@ -84,7 +85,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({
     const attendedCount = attendancesThisMonth.filter((a) => a.status === 'PRESENT').length;
     const absentCount = attendancesThisMonth.filter((a) => a.status === 'ABSENT' && !a.isMakeup).length;
 
-    // Solo se puede recuperar tantas clases como ausencias tenga en los últimos 40 días menos las ya recuperadas o pendientes
+    // Solo se puede recuperar tantas clases como ausencias tenga en los últimos 30 días menos las ya recuperadas o pendientes
     const remainingToRecover = Math.max(0, eligibleAbsences.length - completedMakeups.length - (pendingMakeup ? 1 : 0));
 
     // Calcular el total estimado de clases del mes según el plan y cronograma
@@ -130,7 +131,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({
 
     return sorted.map((s) => ({
       day: dayLabels[(s.day || '').toUpperCase()] || s.day,
-      shift: s.shift,
+      shift: formatShiftLabel(s.shift),
     }));
   }, [student.schedule]);
 
@@ -236,12 +237,12 @@ export const HomeTab: React.FC<HomeTabProps> = ({
             ) : student.plan ? (
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-100 text-purple-900 text-xs font-extrabold tracking-wide shadow-xs">
                 <Clock className="w-3.5 h-3.5 text-purple-700" />
-                <span>{student.plan === 'DOS_VECES' ? '2 veces por semana' : student.plan === 'TRES_VECES' ? '3 veces por semana' : student.plan === 'UNA_VEZ' ? '1 vez por semana' : student.shift}</span>
+                <span>{student.plan === 'DOS_VECES' ? '2 veces por semana' : student.plan === 'TRES_VECES' ? '3 veces por semana' : student.plan === 'UNA_VEZ' ? '1 vez por semana' : formatShiftLabel(student.shift)}</span>
               </span>
             ) : (
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-100 text-purple-900 text-xs font-extrabold tracking-wide shadow-xs">
                 <Clock className="w-3.5 h-3.5 text-purple-700" />
-                <span>Turno {student.shift}</span>
+                <span>Turno {formatShiftLabel(student.shift)}</span>
               </span>
             )}
           </div>
@@ -322,7 +323,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({
           <div className="p-3 rounded-2xl bg-amber-50/80 border border-amber-200/80 text-[11px] text-amber-900 flex items-start gap-2">
             <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
             <p className="leading-snug">
-              Las clases ausentes se pueden recuperar dentro de los últimos 40 días corridos; pasado ese plazo, se vencen y no son acumulables.
+              Las clases ausentes se pueden recuperar dentro de los últimos {MAKEUP_WINDOW_DAYS} días corridos; pasado ese plazo, se vencen y no son acumulables.
             </p>
           </div>
         )}
@@ -348,7 +349,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({
             <p className="text-xs font-bold text-slate-800">
               📅 Fecha: {formatDateNice(monthlyMetrics.pendingMakeupRecord!.date)}
               <br />
-              ⏰ Turno: {monthlyMetrics.pendingMakeupRecord!.makeupShift || monthlyMetrics.pendingMakeupRecord!.shift}
+              ⏰ Turno: {formatShiftLabel(monthlyMetrics.pendingMakeupRecord!.makeupShift || monthlyMetrics.pendingMakeupRecord!.shift)}
             </p>
             <p className="text-[11px] text-purple-700 font-medium">
               ⏳ Estado: Agendado. La profesora registrará si asististe el día de la clase.
@@ -406,7 +407,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({
                     Asistencia aún no registrada hoy
                   </p>
                   <p className="text-xs text-slate-500">
-                    Apenas la profesora tome la asistencia del turno ({student.shift}), se actualizará acá.
+                    Apenas la profesora tome la asistencia del turno ({formatShiftLabel(student.shift)}), se actualizará acá.
                   </p>
                 </div>
               </div>
@@ -424,7 +425,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({
                   )}
                 </div>
                 <p className="text-xs text-slate-600">
-                  Registrada como ausente en el turno {mostRecentRecord.makeupShift || student.shift}.
+                  Registrada como ausente en el turno {formatShiftLabel(mostRecentRecord.makeupShift || student.shift)}.
                 </p>
               </div>
             ) : mostRecentRecord.status === 'PENDING' ? (
@@ -445,7 +446,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({
                   )}
                 </div>
                 <p className="text-xs text-slate-600">
-                  Clase de recuperación agendada en el turno: <strong>{mostRecentRecord.makeupShift || mostRecentRecord.shift}</strong>.
+                  Clase de recuperación agendada en el turno: <strong>{formatShiftLabel(mostRecentRecord.makeupShift || mostRecentRecord.shift)}</strong>.
                   <br />
                   <span className="text-purple-700 font-medium">⏳ La profesora registrará si asististe el día de la clase.</span>
                 </p>
@@ -482,7 +483,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({
                       Horario Asignado
                     </span>
                     <span className="text-xs font-bold text-slate-800 mt-0.5 leading-snug">
-                      {mostRecentRecord.makeupShift || student.shift}
+                      {formatShiftLabel(mostRecentRecord.makeupShift || student.shift)}
                     </span>
                   </div>
                   <div className="bg-slate-50 p-2.5 rounded-2xl flex flex-col justify-center">

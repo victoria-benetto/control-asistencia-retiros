@@ -16,6 +16,7 @@ import {
   Lock,
 } from 'lucide-react';
 import { ClassCancellationAdmin } from '../../types';
+import { formatShiftLabel } from '../../utils/plans';
 import { formatDateNiceAR, buildCancellationWhatsAppText } from './ClassCancellationModals';
 
 interface ClassCancellationCardProps {
@@ -102,7 +103,7 @@ export const ClassCancellationCard: React.FC<ClassCancellationCardProps> = ({
           <h4 className="text-sm sm:text-base font-black text-slate-900">
             Clase cancelada: {formatDateNiceAR(c.originalDate)}
           </h4>
-          <p className="text-xs font-bold text-purple-800">{c.originalShift}</p>
+          <p className="text-xs font-bold text-purple-800">{formatShiftLabel(c.originalShift)}</p>
           <p className="text-xs text-slate-600 font-medium">
             Motivo: <strong className="text-slate-900">{c.reason}</strong>
             {c.cancelledBy && (
@@ -351,7 +352,7 @@ export const ClassCancellationCard: React.FC<ClassCancellationCardProps> = ({
             className="px-3.5 py-2 rounded-2xl bg-purple-100 hover:bg-purple-200 text-purple-900 border border-purple-200 text-xs font-extrabold transition-all flex items-center gap-1.5"
           >
             <UserCheck className="w-3.5 h-3.5" />
-            <span>Retiros (16:45 a 18)</span>
+            <span>Retiros (16:45 a 18 hs.)</span>
           </button>
         )}
 

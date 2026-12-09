@@ -24,7 +24,7 @@ import {
   getPayments,
 } from '../../services/api';
 import { Student, PaymentConcept, AdminUser, PaymentMethod, PaymentRecord } from '../../types';
-import { isNonCuotaConcept, isClaseSueltaConcept, isLiberadoConcept } from '../../utils/plans';
+import { isNonCuotaConcept, isClaseSueltaConcept, isLiberadoConcept, formatShiftLabel } from '../../utils/plans';
 
 function getNextMonth(monthStr: string): string {
   const [yearStr, monthNumStr] = (monthStr || '').split('-');
@@ -451,7 +451,7 @@ export const RegisterPaymentView: React.FC<RegisterPaymentViewProps> = ({
                       <p className="text-xs font-black">
                         {s.firstName} {s.lastName}
                       </p>
-                      <p className="text-[10px] text-slate-500">DNI: {s.dni} • {s.shift}</p>
+                      <p className="text-[10px] text-slate-500">DNI: {s.dni} • {formatShiftLabel(s.shift)}</p>
                     </div>
                     {selectedStudent?.id === s.id && (
                       <Check className="w-4 h-4 text-purple-600" />
@@ -476,7 +476,7 @@ export const RegisterPaymentView: React.FC<RegisterPaymentViewProps> = ({
                   {selectedStudent.firstName} {selectedStudent.lastName}
                 </span>
                 <span className="text-[11px] font-semibold text-slate-500 truncate">
-                  DNI: {selectedStudent.dni} • {selectedStudent.shift}
+                  DNI: {selectedStudent.dni} • {formatShiftLabel(selectedStudent.shift)}
                 </span>
                 {studentPhone && (
                   <span className="text-[10px] font-bold text-emerald-700 mt-0.5 flex items-center gap-1">

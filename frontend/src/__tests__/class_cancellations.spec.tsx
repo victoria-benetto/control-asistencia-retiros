@@ -117,7 +117,7 @@ describe('Class Cancellations & Recovery Voting UI', () => {
 
     expect(screen.queryByRole('button', { name: /reprogramar/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /restaurar/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Retiros \(16:45 a 18\)/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Retiros \(16:45 a 18 hs\.\)/i })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Tomar asistencia de recuperación/i })).toBeInTheDocument();
 
     rerender(
@@ -133,7 +133,7 @@ describe('Class Cancellations & Recovery Voting UI', () => {
 
     expect(screen.getByRole('button', { name: /Editar reprogramación/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Restaurar clase/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Retiros \(16:45 a 18\)/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Retiros \(16:45 a 18 hs\.\)/i })).toBeInTheDocument();
   });
 
   it('renders "Cancelar clase" button in AttendanceView exclusively for SUPER_ADMIN', async () => {

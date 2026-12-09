@@ -9,6 +9,7 @@ import {
   restoreClassCancellation,
 } from '../../services/api';
 import { AttendanceRecord, OFFICIAL_SHIFTS, ShiftAssistant, AdminUser, ClassCancellationAdmin } from '../../types';
+import { formatShiftLabel } from '../../utils/plans';
 import { ClassCancellationCard } from './ClassCancellationCard';
 import { RescheduleClassModal, formatDateNiceAR } from './ClassCancellationModals';
 
@@ -337,7 +338,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
               <option value="ALL">✨ Todos los Turnos (Secciones Divididas)</option>
               {OFFICIAL_SHIFTS.map((sh) => (
                 <option key={sh} value={sh}>
-                  {sh}
+                  {formatShiftLabel(sh)}
                 </option>
               ))}
             </select>
@@ -416,7 +417,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                     </div>
                     <div>
                       <h3 className="font-black text-sm sm:text-base text-white">
-                        Turno: {shiftName}
+                        Turno: {formatShiftLabel(shiftName)}
                       </h3>
                       <p className="text-[11px] text-slate-400 font-medium">
                         {shiftRecords.length} alumnas registradas (Orden alfabético)
@@ -499,7 +500,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                             return (
                               isActuallyMakeup && (
                                 <p className="text-xs text-purple-800 font-extrabold mt-1 bg-purple-50 px-2.5 py-1 rounded-xl border border-purple-200 inline-block">
-                                  🔄 Alumna recuperando clase en: <span className="underline">{rec.makeupShift || shiftName}</span> (Turno habitual: {student?.shift})
+                                  🔄 Alumna recuperando clase en: <span className="underline">{formatShiftLabel(rec.makeupShift || shiftName)}</span> (Turno habitual: {formatShiftLabel(student?.shift)})
                                 </p>
                               )
                             );
@@ -585,7 +586,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
         title="¿Restaurar esta clase?"
         message={
           restoreTarget
-            ? `Se reactivará la clase del ${formatDateNiceAR(restoreTarget.originalDate)} (${restoreTarget.originalShift}) y se notificará a las familias.`
+            ? `Se reactivará la clase del ${formatDateNiceAR(restoreTarget.originalDate)} (${formatShiftLabel(restoreTarget.originalShift)}) y se notificará a las familias.`
             : ''
         }
         confirmText="Sí, restaurar clase"

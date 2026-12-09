@@ -98,10 +98,28 @@ export function isStudentMakeupDisabled(student: { shift?: string | null; schedu
   return isMakeupDisabledShift(student.shift);
 }
 
-export const MAKEUP_WINDOW_DAYS = 40;
+/**
+ * Formatea un nombre de turno para mostrar siempre "hs." al final del rango horario
+ * (ej: "Lunes y miércoles de 8 a 10" -> "Lunes y miércoles de 8 a 10 hs.", "8 a 10" -> "8 a 10 hs.").
+ * Mantiene los valores internos almacenados en base de datos para 100% compatibilidad.
+ */
+export function formatShiftLabel(shift?: string | null): string {
+  if (!shift) return '';
+  const trimmed = shift.trim();
+  if (!trimmed) return '';
+  if (/\bhs\.?$/i.test(trimmed)) {
+    return trimmed.replace(/\bhs\.?$/i, 'hs.');
+  }
+  if (/\d{1,2}(?::\d{2})?\s+a\s+\d{1,2}(?::\d{2})?$/i.test(trimmed)) {
+    return `${trimmed} hs.`;
+  }
+  return trimmed;
+}
+
+export const MAKEUP_WINDOW_DAYS = 30;
 
 /**
- * Devuelve la fecha límite (YYYY-MM-DD) de 40 días corridos hacia atrás desde todayDateStr (YYYY-MM-DD).
+ * Devuelve la fecha límite (YYYY-MM-DD) de 30 días corridos hacia atrás desde todayDateStr (YYYY-MM-DD).
  */
 export function getMakeupWindowStartDate(todayDateStr: string): string {
   const [y, m, d] = todayDateStr.split('-').map(Number);

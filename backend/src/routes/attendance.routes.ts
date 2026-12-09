@@ -2,7 +2,7 @@ import { Router, Response } from 'express';
 import { prisma } from '../utils/prisma';
 import { getTodayDateString, getTodayDayName } from '../utils/date';
 import { OFFICIAL_SHIFTS } from './student.routes';
-import { studentAttendsShift, isMakeupDisabledShift, isStudentMakeupDisabled, getMakeupWindowStartDate } from '../utils/plans';
+import { studentAttendsShift, isMakeupDisabledShift, isStudentMakeupDisabled, getMakeupWindowStartDate, MAKEUP_WINDOW_DAYS } from '../utils/plans';
 import { isPickupEnabledForShift } from '../utils/classCancellations';
 import {
   AuthenticatedRequest,
@@ -435,15 +435,15 @@ router.post('/makeup-request', requireAuth, async (req: AuthenticatedRequest, re
     const targetShift = String(shift);
     const targetDate = String(date);
 
-    // 🔒 REGLA: El turno 16:45 a 18 no tiene habilitado el sistema de recuperación (ni origen ni destino)
+    // 🔒 REGLA: El turno 16:45 a 18 hs. no tiene habilitado el sistema de recuperación (ni origen ni destino)
     if (isStudentMakeupDisabled(student)) {
       return res.status(400).json({
-        error: 'Las clases de recuperación no están habilitadas para el turno de 16:45 a 18.',
+        error: 'Las clases de recuperación no están habilitadas para el turno de 16:45 a 18 hs.',
       });
     }
     if (isMakeupDisabledShift(targetShift)) {
       return res.status(400).json({
-        error: 'El turno de 16:45 a 18 no está disponible para recuperar clases.',
+        error: 'El turno de 16:45 a 18 hs. no está disponible para recuperar clases.',
       });
     }
 
@@ -468,7 +468,7 @@ router.post('/makeup-request', requireAuth, async (req: AuthenticatedRequest, re
       });
     }
 
-    // 🔒 REGLA: Las ausencias se pueden recuperar dentro de los últimos 40 días corridos desde hoy
+    // 🔒 REGLA: Las ausencias se pueden recuperar desde hoy hasta 30 días corridos para atrás (más no)
     const todayStr = getTodayDateString();
     const makeupWindowStart = getMakeupWindowStartDate(todayStr);
 
@@ -479,6 +479,7 @@ router.post('/makeup-request', requireAuth, async (req: AuthenticatedRequest, re
         isMakeup: false,
         date: {
           gte: makeupWindowStart,
+          lte: todayStr,
         },
       },
     });
@@ -495,13 +496,13 @@ router.post('/makeup-request', requireAuth, async (req: AuthenticatedRequest, re
 
     if (absencesCount === 0) {
       return res.status(400).json({
-        error: 'No tenés ausencias registradas en los últimos 40 días para recuperar.',
+        error: `No tenés ausencias registradas en los últimos ${MAKEUP_WINDOW_DAYS} días para recuperar.`,
       });
     }
 
     if (makeupsCount >= absencesCount) {
       return res.status(400).json({
-        error: `Solo podés recuperar tantas clases como ausencias tengas en los últimos 40 días (${absencesCount}). Ya alcanzaste el límite disponible.`,
+        error: `Solo podés recuperar tantas clases como ausencias tengas en los últimos ${MAKEUP_WINDOW_DAYS} días (${absencesCount}). Ya alcanzaste el límite disponible.`,
       });
     }
 

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, AlertTriangle, Calendar, Clock, Bell, Loader2 } from 'lucide-react';
 import { ClassCancellationAdmin } from '../../types';
+import { formatShiftLabel } from '../../utils/plans';
 
 const QUICK_REASONS = [
   'Motivo personal de la profesora',
@@ -24,6 +25,7 @@ export function formatDateNiceAR(dateStr?: string | null): string {
 
 export function buildCancellationWhatsAppText(c: ClassCancellationAdmin): string {
   const origDate = formatDateNiceAR(c.originalDate);
+  const shiftLabel = formatShiftLabel(c.originalShift);
   const lines = [
     '💜 *VULPIARE Acrobacia Aérea*',
     '',
@@ -32,10 +34,10 @@ export function buildCancellationWhatsAppText(c: ClassCancellationAdmin): string
   if (c.status === 'RESCHEDULED' && c.rescheduledDate && c.rescheduledStartTime) {
     const recDate = formatDateNiceAR(c.rescheduledDate);
     const timeRange = c.rescheduledEndTime
-      ? `${c.rescheduledStartTime} a ${c.rescheduledEndTime} hs`
-      : `${c.rescheduledStartTime} hs`;
+      ? `${c.rescheduledStartTime} a ${c.rescheduledEndTime} hs.`
+      : `${c.rescheduledStartTime} hs.`;
     lines.push('📅 *CLASE REPROGRAMADA*');
-    lines.push(`• Clase original cancelada: *${origDate}* (${c.originalShift})`);
+    lines.push(`• Clase original cancelada: *${origDate}* (${shiftLabel})`);
     lines.push(`• Motivo: ${c.reason}`);
     lines.push(`• Nueva fecha de recuperación: *${recDate} de ${timeRange}*`);
     if (c.rescheduledNotes) {
@@ -43,18 +45,18 @@ export function buildCancellationWhatsAppText(c: ClassCancellationAdmin): string
     }
     if (c.votingClosesAtLabel) {
       lines.push('');
-      lines.push(`📲 Ingresá a la app para confirmar *Sí / No* si asistís (hay tiempo hasta las *${c.votingClosesAtLabel} hs*).`);
+      lines.push(`📲 Ingresá a la app para confirmar *Sí / No* si asistís (hay tiempo hasta las *${c.votingClosesAtLabel} hs.*).`);
     }
   } else if (c.status === 'NO_RECOVERY') {
     lines.push('⚠️ *AVISO DE CLASE SUSPENDIDA*');
     lines.push(`• Fecha: *${origDate}*`);
-    lines.push(`• Turno: ${c.originalShift}`);
+    lines.push(`• Turno: ${shiftLabel}`);
     lines.push(`• Motivo: ${c.reason}`);
     lines.push('• Esta fecha no cuenta con clase de recuperación.');
   } else {
     lines.push('⚠️ *AVISO DE CLASE CANCELADA*');
     lines.push(`• Fecha: *${origDate}*`);
-    lines.push(`• Turno: ${c.originalShift}`);
+    lines.push(`• Turno: ${shiftLabel}`);
     lines.push(`• Motivo: ${c.reason}`);
     lines.push('');
     lines.push('📌 Apenas confirmemos el día y horario de recuperación les avisamos por la app y por acá.');
@@ -189,7 +191,7 @@ export const CancelClassModal: React.FC<CancelClassModalProps> = ({
           <div>
             <h3 className="text-lg font-black text-slate-900">Cancelar clase</h3>
             <p className="text-xs font-bold text-slate-600 mt-0.5">
-              {formatDateNiceAR(date)} · <span className="text-purple-800">{shift}</span>
+              {formatDateNiceAR(date)} · <span className="text-purple-800">{formatShiftLabel(shift)}</span>
             </p>
             <p className="text-[11px] font-semibold text-slate-500 mt-0.5">
               Afecta a <strong>{affectedStudentsCount}</strong> {affectedStudentsCount === 1 ? 'alumna' : 'alumnas'} (no genera ausencias ni impacta cuotas).
@@ -489,7 +491,7 @@ export const RescheduleClassModal: React.FC<RescheduleClassModalProps> = ({
               {isEditingExisting ? 'Editar reprogramación' : 'Reprogramar clase'}
             </h3>
             <p className="text-xs font-bold text-slate-600 mt-0.5">
-              Cancelada: {formatDateNiceAR(cancellation.originalDate)} · {cancellation.originalShift}
+              Cancelada: {formatDateNiceAR(cancellation.originalDate)} · {formatShiftLabel(cancellation.originalShift)}
             </p>
           </div>
         </div>

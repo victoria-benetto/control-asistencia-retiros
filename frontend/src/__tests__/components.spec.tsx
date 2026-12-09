@@ -841,7 +841,7 @@ describe('Frontend Component Unit & Integration Tests', () => {
       expect(screen.getByText('2026-11-30')).toBeInTheDocument();
     });
 
-    it('HomeTab allows recovering absences from the last 40 days and ignores older ones', () => {
+    it('HomeTab allows recovering absences from the last 30 days and ignores older ones', () => {
       const daysAgoStr = (days: number) => {
         const d = new Date();
         d.setDate(d.getDate() - days);
@@ -849,16 +849,16 @@ describe('Frontend Component Unit & Integration Tests', () => {
       };
 
       const studentRolling: Student & { attendances: AttendanceRecord[] } = {
-        id: 'student-40d',
+        id: 'student-30d',
         dni: '48123456',
         firstName: 'Lucía',
-        lastName: 'Ventana40',
+        lastName: 'Ventana30',
         shift: 'Lunes, miércoles y viernes de 17:30 a 19',
         status: 'ACTIVE',
         authorizedPeople: [],
         attendances: [
-          { id: 'abs-recent', studentId: 'student-40d', date: daysAgoStr(25), status: 'ABSENT', isMakeup: false },
-          { id: 'abs-old', studentId: 'student-40d', date: daysAgoStr(45), status: 'ABSENT', isMakeup: false },
+          { id: 'abs-recent', studentId: 'student-30d', date: daysAgoStr(20), status: 'ABSENT', isMakeup: false },
+          { id: 'abs-old', studentId: 'student-30d', date: daysAgoStr(35), status: 'ABSENT', isMakeup: false },
         ],
       };
 
@@ -873,9 +873,10 @@ describe('Frontend Component Unit & Integration Tests', () => {
         />
       );
 
-      // Solo la ausencia de hace 25 días cuenta (la de hace 45 días venció)
+      // Solo la ausencia de hace 20 días cuenta (la de hace 35 días venció al superar los 30 días)
       expect(screen.getByRole('button', { name: /recuperar una clase \(1 disponible\)/i })).toBeInTheDocument();
-      expect(screen.getByText(/últimos 40 días corridos/i)).toBeInTheDocument();
+      expect(screen.getByText(/últimos 30 días corridos/i)).toBeInTheDocument();
+      expect(screen.getAllByText(/Lunes, miércoles y viernes de 17:30 a 19 hs\./i).length).toBeGreaterThanOrEqual(1);
     });
 
     it('ParentPortal scrolls back to top when switching or re-tapping bottom navigation tabs', () => {

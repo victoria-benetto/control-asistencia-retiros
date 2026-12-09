@@ -8,7 +8,11 @@ import {
   getVotingDeadline,
   isRsvpVotingOpen,
   isPickupEnabledForShift,
+  buildCancellationPushPayload,
+  buildReschedulePushPayload,
+  buildRestorePushPayload,
 } from '../utils/classCancellations';
+import { formatShiftLabel } from '../utils/plans';
 
 const superAdminAuth = `Bearer ${signAuthToken({
   sub: 'super-admin-victoria-44122509',
@@ -70,6 +74,40 @@ describe('Class Cancellations & Recovery RSVP', () => {
       expect(isPickupEnabledForShift('Lunes, miércoles y viernes de 17:30 a 19')).toBe(false);
       expect(isPickupEnabledForShift('Martes y Jueves de 16 a 18')).toBe(false);
       expect(isPickupEnabledForShift('Lunes y miércoles de 8 a 10')).toBe(false);
+    });
+
+    it('formats shift labels and push notification payloads with hs.', () => {
+      expect(formatShiftLabel('Lunes y miércoles de 8 a 10')).toBe('Lunes y miércoles de 8 a 10 hs.');
+      expect(formatShiftLabel('Lunes, miércoles y viernes de 16:45 a 18')).toBe('Lunes, miércoles y viernes de 16:45 a 18 hs.');
+      expect(formatShiftLabel('Martes y Jueves de 16 a 18 hs.')).toBe('Martes y Jueves de 16 a 18 hs.');
+
+      const cancelPush = buildCancellationPushPayload({
+        originalDate: '2026-12-09',
+        originalShift: 'Lunes y miércoles de 8 a 10',
+        reason: 'Feriado',
+        status: 'RESCHEDULED',
+        rescheduledDate: '2026-12-12',
+        rescheduledStartTime: '10:00',
+        rescheduledEndTime: '12:00',
+      });
+      expect(cancelPush.title).toContain('(8 a 10 hs.)');
+      expect(cancelPush.body).toContain('10:00 a 12:00 hs.');
+
+      const reschedPush = buildReschedulePushPayload({
+        originalDate: '2026-12-09',
+        originalShift: 'Lunes y miércoles de 8 a 10',
+        rescheduledDate: '2026-12-12',
+        rescheduledStartTime: '10:00',
+        rescheduledEndTime: '12:00',
+      });
+      expect(reschedPush.body).toContain('10:00 a 12:00 hs.');
+
+      const restorePush = buildRestorePushPayload({
+        originalDate: '2026-12-09',
+        originalShift: 'Lunes y miércoles de 8 a 10',
+      });
+      expect(restorePush.title).toContain('(8 a 10 hs.)');
+      expect(restorePush.body).toContain('(8 a 10 hs.)');
     });
   });
 

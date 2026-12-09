@@ -1,3 +1,5 @@
+import { formatShiftLabel } from './plans';
+
 export const PICKUP_ENABLED_SHIFT_FRAGMENT = '16:45';
 
 export function isPickupEnabledForShift(shift?: string | null): boolean {
@@ -131,19 +133,19 @@ export function buildCancellationPushPayload(params: {
   rescheduledEndTime?: string | null;
 }) {
   const origLabel = formatDateShortAR(params.originalDate);
-  const shiftShort = params.originalShift.replace(/^.*?\bde\s+/i, '');
+  const shiftShort = formatShiftLabel(params.originalShift.replace(/^.*?\bde\s+/i, ''));
 
   if (params.status === 'RESCHEDULED' && params.rescheduledDate && params.rescheduledStartTime) {
     const recLabel = formatDateShortAR(params.rescheduledDate);
     const timeRange = params.rescheduledEndTime
-      ? `${params.rescheduledStartTime} a ${params.rescheduledEndTime}`
-      : `${params.rescheduledStartTime} hs`;
+      ? `${params.rescheduledStartTime} a ${params.rescheduledEndTime} hs.`
+      : `${params.rescheduledStartTime} hs.`;
     const deadline = getVotingDeadline(params.rescheduledDate, params.rescheduledStartTime);
     const deadlineStr = deadline ? formatTimeAR(deadline) : null;
 
     return {
       title: `⚠️ Clase cancelada y reprogramada (${shiftShort})`,
-      body: `Se canceló la clase del ${origLabel} (${params.reason}). Se recupera el ${recLabel} de ${timeRange}.${deadlineStr ? ` Confirmá si asistís hasta las ${deadlineStr} hs.` : ''}`,
+      body: `Se canceló la clase del ${origLabel} (${params.reason}). Se recupera el ${recLabel} de ${timeRange}${deadlineStr ? ` Confirmá si asistís hasta las ${deadlineStr} hs.` : ''}`,
       url: '/',
       tag: `vulpiare-cancel-${params.originalDate}`,
       data: { type: 'CLASS_RESCHEDULED', originalDate: params.originalDate },
@@ -179,14 +181,14 @@ export function buildReschedulePushPayload(params: {
   const origLabel = formatDateShortAR(params.originalDate);
   const recLabel = formatDateShortAR(params.rescheduledDate);
   const timeRange = params.rescheduledEndTime
-    ? `${params.rescheduledStartTime} a ${params.rescheduledEndTime}`
-    : `${params.rescheduledStartTime} hs`;
+    ? `${params.rescheduledStartTime} a ${params.rescheduledEndTime} hs.`
+    : `${params.rescheduledStartTime} hs.`;
   const deadline = getVotingDeadline(params.rescheduledDate, params.rescheduledStartTime);
   const deadlineStr = deadline ? formatTimeAR(deadline) : null;
 
   return {
     title: `📅 Recuperación confirmada — ${recLabel}`,
-    body: `La clase cancelada del ${origLabel} se recupera el ${recLabel} de ${timeRange}.${deadlineStr ? ` Tocá para confirmar Sí/No hasta las ${deadlineStr} hs.` : ''}`,
+    body: `La clase cancelada del ${origLabel} se recupera el ${recLabel} de ${timeRange}${deadlineStr ? ` Tocá para confirmar Sí/No hasta las ${deadlineStr} hs.` : ''}`,
     url: '/',
     tag: `vulpiare-reschedule-${params.originalDate}`,
     data: { type: 'CLASS_RESCHEDULED', originalDate: params.originalDate },
@@ -198,7 +200,7 @@ export function buildRestorePushPayload(params: {
   originalShift: string;
 }) {
   const origLabel = formatDateShortAR(params.originalDate);
-  const shiftShort = params.originalShift.replace(/^.*?\bde\s+/i, '');
+  const shiftShort = formatShiftLabel(params.originalShift.replace(/^.*?\bde\s+/i, ''));
 
   return {
     title: `✅ Clase confirmada — ${origLabel} (${shiftShort})`,

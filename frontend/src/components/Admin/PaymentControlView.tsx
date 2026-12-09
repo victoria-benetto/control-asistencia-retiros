@@ -24,7 +24,7 @@ import {
 } from 'lucide-react';
 import { getStudents, getPayments, savePayment, updatePayment, deletePayment, resetMonthPayments, getShifts } from '../../services/api';
 import { Student, PaymentRecord, AdminUser, OFFICIAL_SHIFTS } from '../../types';
-import { isNonCuotaConcept, isClaseSueltaConcept } from '../../utils/plans';
+import { isNonCuotaConcept, isClaseSueltaConcept, formatShiftLabel } from '../../utils/plans';
 import { ConfirmModal, ToastNotification } from '../Common/ConfirmModal';
 
 interface PaymentControlViewProps {
@@ -699,7 +699,7 @@ export const PaymentControlView: React.FC<PaymentControlViewProps> = ({
               <option value="ALL">Todos los turnos</option>
               {shifts.map((s) => (
                 <option key={s} value={s}>
-                  {s}
+                  {formatShiftLabel(s)}
                 </option>
               ))}
             </select>
@@ -890,7 +890,7 @@ export const PaymentControlView: React.FC<PaymentControlViewProps> = ({
                 <div className="bg-slate-50 rounded-2xl p-3 my-3 flex flex-col space-y-1.5 border border-slate-100">
                   <div className="flex items-center gap-1.5 text-slate-500 text-xs">
                     <Clock className="w-3.5 h-3.5 text-slate-400" />
-                    <span className="truncate">{item.student.shift}</span>
+                    <span className="truncate">{formatShiftLabel(item.student.shift)}</span>
                   </div>
 
                   <div className="flex items-center justify-between pt-1 border-t border-slate-200/60">

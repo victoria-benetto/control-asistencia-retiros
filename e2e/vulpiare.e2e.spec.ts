@@ -164,8 +164,9 @@ test.describe('VULPIARE — E2E Critical User Journeys (Mobile 430x932)', () => 
   test('Flujo 2: Alumna de otro turno — Modal de Recuperatorio excluye el turno 16:45 a 18', async ({ page }) => {
     await stubBrowserApis(page);
 
-    const now = new Date();
-    const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const twoDaysAgo = new Date();
+    twoDaysAgo.setDate(twoDaysAgo.getDate() - 2);
+    const recentAbsenceDate = `${twoDaysAgo.getFullYear()}-${String(twoDaysAgo.getMonth() + 1).padStart(2, '0')}-${String(twoDaysAgo.getDate()).padStart(2, '0')}`;
 
     const ticianaStudent = {
       id: 'stu-tici-e2e',
@@ -187,7 +188,7 @@ test.describe('VULPIARE — E2E Critical User Journeys (Mobile 430x932)', () => 
         {
           id: 'att-abs-1',
           studentId: 'stu-tici-e2e',
-          date: `${ym}-02`,
+          date: recentAbsenceDate,
           shift: SHIFT_1730,
           status: 'ABSENT',
           isMakeup: false,

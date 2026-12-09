@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Plus, Trash2, Edit2, ShieldAlert, UserPlus, X, Save, Search, Calendar, Users, Activity, CheckCircle2, History, Phone, Clock, DollarSign } from 'lucide-react';
 import { getStudents, createStudent, updateStudent, deleteStudent, getShifts, getStudentAttendances, deleteAttendance, getPayments } from '../../services/api';
 import { Student, AdminUser, StudentStatus, OFFICIAL_SHIFTS } from '../../types';
-import { STUDENT_PLANS, StudentPlan, WEEK_DAYS, DAY_SHIFTS, formatMoney, describeSchedule, ENROLLMENT_FEE, ScheduleEntry } from '../../utils/plans';
+import { STUDENT_PLANS, StudentPlan, WEEK_DAYS, DAY_SHIFTS, formatMoney, describeSchedule, formatShiftLabel, ENROLLMENT_FEE, ScheduleEntry } from '../../utils/plans';
 import { ConfirmModal, ToastNotification } from '../Common/ConfirmModal';
 
 interface StudentManagementProps {
@@ -547,7 +547,7 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({ user }) =>
             <option value="ALL">✨ Todos los Turnos</option>
             {shifts.map((sh) => (
               <option key={sh} value={sh}>
-                {sh}
+                {formatShiftLabel(sh)}
               </option>
             ))}
           </select>
@@ -600,7 +600,7 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({ user }) =>
                         </span>
                       ) : (
                         <span className="bg-purple-50 text-purple-900 text-xs font-extrabold px-2.5 py-0.5 rounded-full border border-purple-100">
-                          {s.shift}
+                          {formatShiftLabel(s.shift)}
                         </span>
                       )}
 
@@ -630,7 +630,7 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({ user }) =>
                       </div>
                     ) : (
                       <p className="text-[11px] text-slate-400 font-medium">
-                        Turno fijo: <span className="text-slate-600 font-bold">{s.shift}</span>
+                        Turno fijo: <span className="text-slate-600 font-bold">{formatShiftLabel(s.shift)}</span>
                       </p>
                     )}
 
@@ -843,10 +843,10 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({ user }) =>
                               </div>
 
                               <div className="flex flex-wrap items-center gap-1 text-[11px] text-slate-500 font-medium pt-0.5">
-                                <span>Turno: <strong className="text-slate-700">{att.shift || historyStudent.shift}</strong></span>
+                                <span>Turno: <strong className="text-slate-700">{formatShiftLabel(att.shift || historyStudent.shift)}</strong></span>
                                 {att.isMakeup && (
                                   <span className="ml-1 text-purple-700 font-bold bg-purple-50 px-1.5 py-0.2 rounded border border-purple-200 text-[10px]">
-                                    Recuperatorio en {att.makeupShift || att.shift}
+                                    Recuperatorio en {formatShiftLabel(att.makeupShift || att.shift)}
                                   </span>
                                 )}
                                 {att.recordedBy?.fullName && (

@@ -24,10 +24,10 @@ export const WEEK_DAYS: { key: string; label: string }[] = [
 ];
 
 // Turnos oficiales disponibles por día, con etiqueta horaria corta
-const S_1645 = { shift: OFFICIAL_SHIFTS[0], label: '16:45 a 18' };
-const S_1730 = { shift: OFFICIAL_SHIFTS[1], label: '17:30 a 19' };
-const S_MJ = { shift: OFFICIAL_SHIFTS[2], label: '16 a 18' };
-const S_0800 = { shift: OFFICIAL_SHIFTS[3], label: '8 a 10' };
+const S_1645 = { shift: OFFICIAL_SHIFTS[0], label: '16:45 a 18 hs.' };
+const S_1730 = { shift: OFFICIAL_SHIFTS[1], label: '17:30 a 19 hs.' };
+const S_MJ = { shift: OFFICIAL_SHIFTS[2], label: '16 a 18 hs.' };
+const S_0800 = { shift: OFFICIAL_SHIFTS[3], label: '8 a 10 hs.' };
 
 export const DAY_SHIFTS: Record<string, { shift: string; label: string }[]> = {
   LUNES: [S_0800, S_1645, S_1730],
@@ -92,10 +92,28 @@ export function isStudentMakeupDisabled(student: { shift?: string | null; schedu
   return isMakeupDisabledShift(student.shift);
 }
 
-export const MAKEUP_WINDOW_DAYS = 40;
+/**
+ * Formatea un nombre de turno para mostrar siempre "hs." al final del rango horario
+ * (ej: "Lunes y miércoles de 8 a 10" -> "Lunes y miércoles de 8 a 10 hs.", "8 a 10" -> "8 a 10 hs.").
+ * Mantiene intactos los valores internos almacenados en base de datos para 100% compatibilidad.
+ */
+export function formatShiftLabel(shift?: string | null): string {
+  if (!shift) return '';
+  const trimmed = shift.trim();
+  if (!trimmed) return '';
+  if (/\bhs\.?$/i.test(trimmed)) {
+    return trimmed.replace(/\bhs\.?$/i, 'hs.');
+  }
+  if (/\d{1,2}(?::\d{2})?\s+a\s+\d{1,2}(?::\d{2})?$/i.test(trimmed)) {
+    return `${trimmed} hs.`;
+  }
+  return trimmed;
+}
+
+export const MAKEUP_WINDOW_DAYS = 30;
 
 /**
- * Devuelve la fecha límite (YYYY-MM-DD) de 40 días corridos hacia atrás desde la fecha de referencia (por defecto hoy).
+ * Devuelve la fecha límite (YYYY-MM-DD) de 30 días corridos hacia atrás desde la fecha de referencia (por defecto hoy).
  */
 export function getMakeupWindowStartDate(referenceDate: Date = new Date()): string {
   const d = new Date(referenceDate.getFullYear(), referenceDate.getMonth(), referenceDate.getDate());
@@ -106,13 +124,20 @@ export function getMakeupWindowStartDate(referenceDate: Date = new Date()): stri
   return `${year}-${month}-${day}`;
 }
 
+export function getTodayLocalIso(referenceDate: Date = new Date()): string {
+  const year = referenceDate.getFullYear();
+  const month = String(referenceDate.getMonth() + 1).padStart(2, '0');
+  const day = String(referenceDate.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
 export const formatMoney = (n: number) => `$${n.toLocaleString('es-AR')}`;
 
 export const describeSchedule = (schedule?: ScheduleEntry[] | null) =>
   (schedule || [])
     .map((e) => {
       const day = WEEK_DAYS.find((d) => d.key === e.day)?.label || e.day;
-      const time = DAY_SHIFTS[e.day]?.find((s) => s.shift === e.shift)?.label || e.shift;
+      const time = DAY_SHIFTS[e.day]?.find((s) => s.shift === e.shift)?.label || formatShiftLabel(e.shift);
       return `${day} ${time}`;
     })
     .join(' · ');

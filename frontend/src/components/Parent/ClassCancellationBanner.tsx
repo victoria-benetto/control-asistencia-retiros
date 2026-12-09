@@ -10,6 +10,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { ClassCancellationParent, RsvpResponse } from '../../types';
+import { formatShiftLabel } from '../../utils/plans';
 
 interface ClassCancellationBannerProps {
   cancellations: ClassCancellationParent[];
@@ -96,7 +97,7 @@ export const ClassCancellationBanner: React.FC<ClassCancellationBannerProps> = (
                   <h3 className="text-sm font-black text-slate-900 mt-1">
                     {formatDateNiceParent(c.originalDate)}
                   </h3>
-                  <p className="text-xs font-bold text-purple-900">{c.originalShift}</p>
+                  <p className="text-xs font-bold text-purple-900">{formatShiftLabel(c.originalShift)}</p>
                   <p className="text-xs text-slate-700 font-medium mt-1 leading-relaxed">
                     Motivo: <strong>{c.reason}</strong>.{' '}
                     {c.status === 'NO_RECOVERY'
@@ -110,8 +111,8 @@ export const ClassCancellationBanner: React.FC<ClassCancellationBannerProps> = (
         }
 
         const timeRange = c.rescheduledEndTime
-          ? `${c.rescheduledStartTime} a ${c.rescheduledEndTime} hs`
-          : `${c.rescheduledStartTime} hs`;
+          ? `${c.rescheduledStartTime} a ${c.rescheduledEndTime} hs.`
+          : `${c.rescheduledStartTime} hs.`;
 
         return (
           <div

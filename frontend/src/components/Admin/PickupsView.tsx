@@ -3,6 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { UserCheck, Clock, CheckCircle2, ShieldCheck, AlertCircle, RefreshCw, Calendar, Search, X, UserPlus, Sparkles, ArrowLeft } from 'lucide-react';
 import { getTodayAttendance, savePickup, TodayAttendanceResponse } from '../../services/api';
 import { TodayStudentAttendance, AdminUser, OFFICIAL_SHIFTS, Student } from '../../types';
+import { formatShiftLabel } from '../../utils/plans';
 import { formatDateNiceAR } from './ClassCancellationModals';
 
 interface PickupsViewProps {
@@ -278,7 +279,7 @@ export const PickupsView: React.FC<PickupsViewProps> = ({
               >
                 {OFFICIAL_SHIFTS.map((sh) => (
                   <option key={sh} value={sh}>
-                    {sh}
+                    {formatShiftLabel(sh)}
                   </option>
                 ))}
               </select>
@@ -351,7 +352,7 @@ export const PickupsView: React.FC<PickupsViewProps> = ({
                   <div>
                     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-purple-700 text-white text-[10px] font-black uppercase">
                       <Sparkles className="w-3 h-3" />
-                      Recuperación con retiros (16:45 a 18)
+                      Recuperación con retiros (16:45 a 18 hs.)
                     </span>
                     <p className="text-sm font-black text-purple-950 mt-1">
                       Recupera {formatDateNiceAR(rec.originalDate)} · {rec.rescheduledStartTime}
@@ -376,7 +377,7 @@ export const PickupsView: React.FC<PickupsViewProps> = ({
           <div>
             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/15 text-[10px] font-black uppercase">
               <Sparkles className="w-3 h-3" />
-              Retiros · Recuperación ({data.activeRecoveryCancellation.originalShift})
+              Retiros · Recuperación ({formatShiftLabel(data.activeRecoveryCancellation.originalShift)})
             </span>
             <p className="text-sm font-black mt-1">
               {formatDateNiceAR(data.activeRecoveryCancellation.rescheduledDate)} ·{' '}
@@ -452,7 +453,7 @@ export const PickupsView: React.FC<PickupsViewProps> = ({
                         </p>
                         {isMakeup && (
                           <p className="text-[11px] text-purple-800 font-extrabold mt-1 bg-purple-100/80 px-2 py-0.5 rounded-lg border border-purple-200">
-                            🔄 La alumna recupera una clase en el turno: <span className="underline">{makeupShift || shift}</span>
+                            🔄 La alumna recupera una clase en el turno: <span className="underline">{formatShiftLabel(makeupShift || shift)}</span>
                           </p>
                         )}
                       </div>
@@ -609,7 +610,7 @@ export const PickupsView: React.FC<PickupsViewProps> = ({
                 {otherModalData.student.firstName} {otherModalData.student.lastName}
               </p>
               <p className="text-[11px] text-slate-600 mt-0.5">
-                DNI: <span className="font-mono font-bold text-slate-800">{otherModalData.student.dni}</span> | Turno: <strong>{otherModalData.student.shift}</strong>
+                DNI: <span className="font-mono font-bold text-slate-800">{otherModalData.student.dni}</span> | Turno: <strong>{formatShiftLabel(otherModalData.student.shift)}</strong>
               </p>
             </div>
 
