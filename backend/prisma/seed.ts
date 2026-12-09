@@ -1,19 +1,26 @@
 import { PrismaClient } from '@prisma/client';
+import { hashPassword } from '../src/utils/auth';
 
 const prisma = new PrismaClient();
 
 async function main() {
   console.log('🌱 Sembrando datos de prueba iniciales...');
 
-  // 1. Crear Super Admin Victoria (44122509)
+  const superAdminDni = process.env.SEED_SUPER_ADMIN_DNI || '90000001';
+  const superAdminPassword = process.env.SUPER_ADMIN_PASSWORD || 'DemoSuperAdmin#2026';
+  const teacherDni = process.env.SEED_TEACHER_DNI || '90000002';
+  const teacherPassword = process.env.DEFAULT_TEACHER_PASSWORD || 'DemoTeacher#2026';
+
+  // 1. Crear Super Admin de prueba/desarrollo
   const superAdmin = await prisma.adminUser.upsert({
-    where: { dni: '44122509' },
+    where: { dni: superAdminDni },
     update: {
-      fullName: 'Victoria',
+      fullName: 'Super Admin Demo',
     },
     create: {
-      dni: '44122509',
-      fullName: 'Victoria',
+      dni: superAdminDni,
+      fullName: 'Super Admin Demo',
+      password: hashPassword(superAdminPassword),
       role: 'SUPER_ADMIN',
       permissions: JSON.stringify({
         canAttendance: true,
@@ -23,15 +30,16 @@ async function main() {
     },
   });
 
-  // 2. Crear Profesora de prueba (43213538)
+  // 2. Crear Profesora de prueba/desarrollo
   const teacherAdmin = await prisma.adminUser.upsert({
-    where: { dni: '43213538' },
+    where: { dni: teacherDni },
     update: {
-      fullName: 'Profe María',
+      fullName: 'Profe Demo',
     },
     create: {
-      dni: '43213538',
-      fullName: 'Profe María',
+      dni: teacherDni,
+      fullName: 'Profe Demo',
+      password: hashPassword(teacherPassword),
       role: 'ADMIN',
       permissions: JSON.stringify({
         canAttendance: true,

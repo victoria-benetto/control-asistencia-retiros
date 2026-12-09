@@ -33,22 +33,7 @@ router.get('/teachers', requireSuperAdmin, async (_req: Request, res: Response) 
     const formatted = teachers.map((t) => sanitizeAdminUser(t));
     return res.json(formatted);
   } catch (error) {
-    return res.json([
-      {
-        id: 'super-admin-victoria-44122509',
-        dni: '44122509',
-        fullName: 'Victoria',
-        role: 'SUPER_ADMIN',
-        permissions: { canAttendance: true, canPickups: true, canHistory: true },
-      },
-      {
-        id: 'admin-maria-43213538',
-        dni: '43213538',
-        fullName: 'Profe María',
-        role: 'ADMIN',
-        permissions: { canAttendance: true, canPickups: true, canHistory: true },
-      },
-    ]);
+    return res.status(503).json({ error: 'No se pudo obtener la lista de profesores.' });
   }
 });
 
@@ -153,8 +138,8 @@ router.delete('/teachers/:id', requireSuperAdmin, async (req: Request, res: Resp
     if (!teacher) {
       return res.status(404).json({ error: 'Profesor no encontrado.' });
     }
-    if (teacher.dni === '44122509') {
-      return res.status(400).json({ error: 'No se puede eliminar la cuenta de Victoria.' });
+    if (teacher.role === 'SUPER_ADMIN') {
+      return res.status(400).json({ error: 'No se puede eliminar una cuenta de Super Admin.' });
     }
 
     await prisma.adminUser.delete({ where: { id } });

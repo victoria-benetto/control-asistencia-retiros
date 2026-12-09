@@ -27,12 +27,12 @@ describe('Frontend Component Unit & Integration Tests', () => {
         ok: true,
         json: async () => ({
           type: 'ADMIN',
-          user: { id: 'admin-1', dni: '44122509', fullName: 'Super Admin', role: 'SUPER_ADMIN' },
+          user: { id: 'admin-1', dni: '90000001', fullName: 'Super Admin', role: 'SUPER_ADMIN' },
         }),
         text: async () =>
           JSON.stringify({
             type: 'ADMIN',
-            user: { id: 'admin-1', dni: '44122509', fullName: 'Super Admin', role: 'SUPER_ADMIN' },
+            user: { id: 'admin-1', dni: '90000001', fullName: 'Super Admin', role: 'SUPER_ADMIN' },
           }),
       });
 
@@ -41,14 +41,14 @@ describe('Frontend Component Unit & Integration Tests', () => {
       const input = screen.getByPlaceholderText(/ingresá el dni/i);
       const submitBtn = screen.getByRole('button', { name: /ingresar/i });
 
-      fireEvent.change(input, { target: { value: '44122509' } });
+      fireEvent.change(input, { target: { value: '90000001' } });
       fireEvent.click(submitBtn);
 
       await waitFor(() => {
         expect(global.fetch).toHaveBeenCalledWith('/api/auth/login', expect.any(Object));
         expect(mockLoginSuccess).toHaveBeenCalledWith({
           type: 'ADMIN',
-          user: { id: 'admin-1', dni: '44122509', fullName: 'Super Admin', role: 'SUPER_ADMIN' },
+          user: { id: 'admin-1', dni: '90000001', fullName: 'Super Admin', role: 'SUPER_ADMIN' },
         });
       });
     });
@@ -78,7 +78,7 @@ describe('Frontend Component Unit & Integration Tests', () => {
   describe('Navbar Component', () => {
     const mockUser: AdminUser = {
       id: 'admin-1',
-      dni: '44122509',
+      dni: '90000001',
       fullName: 'Docente Test',
       role: 'SUPER_ADMIN',
       permissions: { canAttendance: true, canPickups: true, canHistory: true },
@@ -517,7 +517,7 @@ describe('Frontend Component Unit & Integration Tests', () => {
   describe('PickupsView Component & Otro Adulto Flow', () => {
     const mockAdmin: AdminUser = {
       id: 'admin-1',
-      dni: '44122509',
+      dni: '90000001',
       fullName: 'Victoria Profe',
       role: 'SUPER_ADMIN',
       permissions: { canAttendance: true, canPickups: true, canHistory: true },
@@ -713,7 +713,7 @@ describe('Frontend Component Unit & Integration Tests', () => {
     it('displays transfer alias victoria.benetto.mp below Monto Abonado', () => {
       const mockStudent: Student = {
         id: 'student-pay-1',
-        dni: '48078778',
+        dni: '55222333',
         firstName: 'Ticiana',
         lastName: 'Lopez',
         shift: 'Lunes, miércoles y viernes de 17:30 a 19',
@@ -767,7 +767,7 @@ describe('Frontend Component Unit & Integration Tests', () => {
     it('PickupsView search input shows clear X button when typing and clears text on click', async () => {
       const mockAdmin: AdminUser = {
         id: 'admin-1',
-        dni: '44122509',
+        dni: '90000001',
         fullName: 'Victoria',
         role: 'SUPER_ADMIN',
         permissions: { canAttendance: true, canPickups: true, canHistory: true },
@@ -795,7 +795,7 @@ describe('Frontend Component Unit & Integration Tests', () => {
     it('AttendanceTab filters history by month/year dropdown formatted like Dic - 2026 and Ene - 2027', () => {
       const mockStudent: Student = {
         id: 'student-hist-1',
-        dni: '52041890',
+        dni: '55111222',
         firstName: 'Emma',
         lastName: 'López',
         shift: 'Lunes, miércoles y viernes de 16:45 a 18',
@@ -890,7 +890,7 @@ describe('Frontend Component Unit & Integration Tests', () => {
 
       const mockStudent: Student & { attendances: AttendanceRecord[] } = {
         id: 'student-scroll-1',
-        dni: '52041890',
+        dni: '55111222',
         firstName: 'Emma',
         lastName: 'López',
         shift: 'Lunes, miércoles y viernes de 16:45 a 18',

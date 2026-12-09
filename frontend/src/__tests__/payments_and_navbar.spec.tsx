@@ -13,7 +13,7 @@ import { Student, AdminUser, PaymentRecord, PaymentConcept, FixedExpense } from 
 describe('Navbar Gestiones & Pagos Integration Tests', () => {
   const superAdminUser: AdminUser = {
     id: 'admin-1',
-    dni: '44122509',
+    dni: '90000001',
     fullName: 'Victoria SuperAdmin',
     role: 'SUPER_ADMIN',
     permissions: { canAttendance: true, canPickups: true, canHistory: true },
@@ -83,7 +83,7 @@ describe('Navbar Gestiones & Pagos Integration Tests', () => {
 describe('PaymentControlView Component Integration Tests', () => {
   const superAdminUser: AdminUser = {
     id: 'admin-1',
-    dni: '44122509',
+    dni: '90000001',
     fullName: 'Victoria',
     role: 'SUPER_ADMIN',
     permissions: { canAttendance: true, canPickups: true, canHistory: true },
@@ -292,7 +292,7 @@ describe('PaymentControlView Component Integration Tests', () => {
 describe('RegisterPaymentView Component Integration Tests', () => {
   const superAdminUser: AdminUser = {
     id: 'admin-1',
-    dni: '44122509',
+    dni: '90000001',
     fullName: 'Victoria',
     role: 'SUPER_ADMIN',
     permissions: { canAttendance: true, canPickups: true, canHistory: true },
@@ -437,7 +437,7 @@ describe('RegisterPaymentView Component Integration Tests', () => {
 describe('FixedExpensesView Component Tests', () => {
   const superAdminUser: AdminUser = {
     id: 'admin-1',
-    dni: '44122509',
+    dni: '90000001',
     fullName: 'Victoria',
     role: 'SUPER_ADMIN',
     permissions: { canAttendance: true, canPickups: true, canHistory: true },
@@ -611,7 +611,7 @@ describe('FixedExpensesView Component Tests', () => {
 describe('RevenueReportsView Component Tests', () => {
   const superAdminUser: AdminUser = {
     id: 'admin-1',
-    dni: '44122509',
+    dni: '90000001',
     fullName: 'Victoria',
     role: 'SUPER_ADMIN',
     permissions: { canAttendance: true, canPickups: true, canHistory: true },

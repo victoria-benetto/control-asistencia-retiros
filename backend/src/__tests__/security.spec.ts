@@ -13,23 +13,23 @@ import {
 
 describe('Security Test Suite — AuthN, AuthZ, Data Protection & Injection', () => {
   const superAdminToken = signAuthToken({
-    sub: 'super-admin-victoria-44122509',
+    sub: 'super-admin-test-id',
     role: 'SUPER_ADMIN',
-    dni: '44122509',
+    dni: '90000001',
     fullName: 'Victoria',
   });
 
   const teacherToken = signAuthToken({
-    sub: 'admin-maria-43213538',
+    sub: 'admin-teacher-test-id',
     role: 'ADMIN',
-    dni: '43213538',
+    dni: '90000002',
     fullName: 'Profe María',
   });
 
   const parentToken = signAuthToken({
     sub: 'student-demo-1',
     role: 'PARENT',
-    dni: '52041890',
+    dni: '55111222',
     studentId: 'student-demo-1',
   });
 
@@ -38,7 +38,7 @@ describe('Security Test Suite — AuthN, AuthZ, Data Protection & Injection', ()
       const payload = verifyAuthToken(superAdminToken);
       expect(payload).not.toBeNull();
       expect(payload?.role).toBe('SUPER_ADMIN');
-      expect(payload?.dni).toBe('44122509');
+      expect(payload?.dni).toBe('90000001');
       expect(typeof payload?.exp).toBe('number');
     });
 
@@ -46,9 +46,9 @@ describe('Security Test Suite — AuthN, AuthZ, Data Protection & Injection', ()
       const [header, , signature] = teacherToken.split('.');
       const forgedPayload = Buffer.from(
         JSON.stringify({
-          sub: 'admin-maria-43213538',
+          sub: 'admin-teacher-test-id',
           role: 'SUPER_ADMIN',
-          dni: '44122509',
+          dni: '90000001',
           iat: Math.floor(Date.now() / 1000),
           exp: Math.floor(Date.now() / 1000) + 3600,
         })
@@ -70,7 +70,7 @@ describe('Security Test Suite — AuthN, AuthZ, Data Protection & Injection', ()
         JSON.stringify({
           sub: 'attacker',
           role: 'SUPER_ADMIN',
-          dni: '44122509',
+          dni: '90000001',
           iat: Math.floor(Date.now() / 1000),
           exp: Math.floor(Date.now() / 1000) + 3600,
         })
@@ -84,7 +84,7 @@ describe('Security Test Suite — AuthN, AuthZ, Data Protection & Injection', ()
 
     it('rejects expired JWT tokens', () => {
       const expiredToken = signAuthToken(
-        { sub: 'super-admin-victoria-44122509', role: 'SUPER_ADMIN', dni: '44122509' },
+        { sub: 'super-admin-test-id', role: 'SUPER_ADMIN', dni: '90000001' },
         -10
       );
       expect(verifyAuthToken(expiredToken)).toBeNull();
@@ -108,14 +108,14 @@ describe('Security Test Suite — AuthN, AuthZ, Data Protection & Injection', ()
       ];
 
       for (const ep of endpoints) {
-        const res = await request(app)[ep.method](ep.path).set('x-user-dni', '44122509').send({});
+        const res = await request(app)[ep.method](ep.path).set('x-user-dni', '90000001').send({});
         expect(res.status, `${ep.method.toUpperCase()} ${ep.path} must reject spoofed x-user-dni`).toBe(401);
       }
     });
 
     it('blocks forged/malformed/expired Bearer tokens on SuperAdmin endpoints (401)', async () => {
       const expiredToken = signAuthToken(
-        { sub: 'super-admin-victoria-44122509', role: 'SUPER_ADMIN', dni: '44122509' },
+        { sub: 'super-admin-test-id', role: 'SUPER_ADMIN', dni: '90000001' },
         -5
       );
 
@@ -281,7 +281,7 @@ describe('Security Test Suite — AuthN, AuthZ, Data Protection & Injection', ()
     it('safely handles classic SQL injection payloads in /api/auth/login without leaking SQL errors', async () => {
       const sqliPayloads = [
         "' OR '1'='1",
-        "44122509' OR 1=1 --",
+        "90000001' OR 1=1 --",
         "'; DROP TABLE \"Student\"; --",
         "1' UNION SELECT null, null, null --",
       ];
@@ -306,7 +306,7 @@ describe('Security Test Suite — AuthN, AuthZ, Data Protection & Injection', ()
 
       const resArr = await request(app)
         .post('/api/auth/login')
-        .send({ dni: ['44122509'] });
+        .send({ dni: ['90000001'] });
       expect(resArr.status).toBe(400);
     });
   });
@@ -346,7 +346,7 @@ describe('Security Test Suite — AuthN, AuthZ, Data Protection & Injection', ()
         .post('/api/auth/login')
         .set('x-forwarded-for', attackerIp)
         .set('x-enforce-rate-limit', '1')
-        .send({ dni: '44122509', password: 'WrongPassword' });
+        .send({ dni: '90000001', password: 'WrongPassword' });
 
       expect(blockedRes.status).toBe(429);
       expect(blockedRes.headers['retry-after']).toBeDefined();

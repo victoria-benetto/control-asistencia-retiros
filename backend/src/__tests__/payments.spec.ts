@@ -112,9 +112,9 @@ import paymentRouter from '../routes/payment.routes';
 import { signAuthToken } from '../utils/auth';
 
 const testSuperAdminToken = signAuthToken({
-  sub: 'super-admin-victoria-44122509',
+  sub: 'super-admin-test-id',
   role: 'SUPER_ADMIN',
-  dni: '44122509',
+  dni: '90000001',
   fullName: 'Victoria',
 });
 

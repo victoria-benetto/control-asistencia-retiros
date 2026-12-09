@@ -33,7 +33,7 @@ test.describe('VULPIARE — E2E Critical User Journeys (Mobile 430x932)', () => 
       id: 'stu-emma-e2e',
       firstName: 'Emma',
       lastName: 'López',
-      dni: '52041890',
+      dni: '55111222',
       shift: SHIFT_1645,
       status: 'ACTIVE',
       plan: 'TRES_VECES',
@@ -125,7 +125,7 @@ test.describe('VULPIARE — E2E Critical User Journeys (Mobile 430x932)', () => 
     });
 
     await page.goto('/');
-    await page.locator('#dni').fill('52041890');
+    await page.locator('#dni').fill('55111222');
     await page.getByRole('button', { name: /ingresar/i }).click();
 
     // 1. Inicio: visible Emma López, Retiro Confirmado (Laura Pérez), SIN recuperatorios
@@ -172,7 +172,7 @@ test.describe('VULPIARE — E2E Critical User Journeys (Mobile 430x932)', () => 
       id: 'stu-tici-e2e',
       firstName: 'Ticiana',
       lastName: 'Lopez',
-      dni: '48078778',
+      dni: '55222333',
       shift: SHIFT_1730,
       status: 'ACTIVE',
       plan: 'DOS_VECES',
@@ -208,7 +208,7 @@ test.describe('VULPIARE — E2E Critical User Journeys (Mobile 430x932)', () => 
     });
 
     await page.goto('/');
-    await page.locator('#dni').fill('48078778');
+    await page.locator('#dni').fill('55222333');
     await page.getByRole('button', { name: /ingresar/i }).click();
 
     await expect(page.getByText('Ticiana Lopez')).toBeVisible();
@@ -261,7 +261,7 @@ test.describe('VULPIARE — E2E Critical User Journeys (Mobile 430x932)', () => 
                   id: 'stu-1',
                   firstName: 'Emma',
                   lastName: 'López',
-                  dni: '52041890',
+                  dni: '55111222',
                   shift: SHIFT_1645,
                   status: 'ACTIVE',
                   authorizedPeople: [],

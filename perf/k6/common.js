@@ -2,7 +2,7 @@ import http from 'k6/http';
 import { check, sleep } from 'k6';
 
 export const BASE_URL = (__ENV.BASE_URL || 'http://localhost:3001').replace(/\/+$/, '');
-export const TEST_STUDENT_DNI = __ENV.TEST_STUDENT_DNI || '52041890';
+export const TEST_STUDENT_DNI = __ENV.TEST_STUDENT_DNI || '55111222';
 
 export const defaultThresholds = {
   http_req_failed: ['rate<0.01'],     // Menos de 1% de errores HTTP

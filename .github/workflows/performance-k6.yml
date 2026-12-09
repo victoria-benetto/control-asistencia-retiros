@@ -21,7 +21,7 @@ on:
       student_dni:
         description: 'DNI de alumna de prueba en el entorno objetivo'
         required: false
-        default: '52041890'
+        default: '55111222'
         type: string
 
 jobs:

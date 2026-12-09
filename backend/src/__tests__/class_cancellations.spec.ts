@@ -15,16 +15,16 @@ import {
 import { formatShiftLabel } from '../utils/plans';
 
 const superAdminAuth = `Bearer ${signAuthToken({
-  sub: 'super-admin-victoria-44122509',
+  sub: 'super-admin-test-id',
   role: 'SUPER_ADMIN',
-  dni: '44122509',
+  dni: '90000001',
   fullName: 'Victoria',
 })}`;
 
 const teacherAdminAuth = `Bearer ${signAuthToken({
-  sub: 'admin-maria-43213538',
+  sub: 'admin-teacher-test-id',
   role: 'ADMIN',
-  dni: '43213538',
+  dni: '90000002',
   fullName: 'Profe María',
 })}`;
 

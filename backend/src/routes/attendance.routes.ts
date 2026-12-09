@@ -654,10 +654,7 @@ router.get('/teachers', requireAdminOrSuperAdmin, async (_req: AuthenticatedRequ
     });
     return res.json(teachers);
   } catch (error) {
-    return res.json([
-      { id: 'super-admin-victoria-44122509', fullName: 'Victoria', dni: '44122509', role: 'SUPER_ADMIN' },
-      { id: 'admin-maria-43213538', fullName: 'Profe María', dni: '43213538', role: 'ADMIN' },
-    ]);
+    return res.json([]);
   }
 });
 

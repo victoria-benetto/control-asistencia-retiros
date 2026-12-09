@@ -155,14 +155,14 @@ describe('Class Cancellations & Recovery Voting UI', () => {
 
     const superAdmin: AdminUser = {
       id: 'sa-1',
-      dni: '44122509',
+      dni: '90000001',
       fullName: 'Victoria',
       role: 'SUPER_ADMIN',
       permissions: { canAttendance: true, canPickups: true, canHistory: true },
     };
     const teacher: AdminUser = {
       id: 'ad-1',
-      dni: '43213538',
+      dni: '90000002',
       fullName: 'Profe María',
       role: 'ADMIN',
       permissions: { canAttendance: true, canPickups: true, canHistory: true },

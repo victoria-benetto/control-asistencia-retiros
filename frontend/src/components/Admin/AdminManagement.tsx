@@ -182,7 +182,7 @@ export const AdminManagement: React.FC<AdminManagementProps> = ({ user }) => {
       ) : (
         <div className="bg-white rounded-3xl border border-slate-200 shadow-xs overflow-hidden divide-y divide-slate-100">
           {teachers.map((t) => {
-            const isSelfSuperAdmin = t.dni === '44122509';
+            const isSelfSuperAdmin = t.role === 'SUPER_ADMIN';
             const perms = t.permissions || {};
 
             return (
@@ -293,7 +293,7 @@ export const AdminManagement: React.FC<AdminManagementProps> = ({ user }) => {
                   value={dni}
                   disabled={!!editingTeacher}
                   onChange={(e) => setDni(e.target.value)}
-                  placeholder="Ej: 43213538"
+                  placeholder="Ej: 30123456"
                   className="w-full px-3.5 py-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-purple-600 disabled:opacity-60 min-h-[44px]"
                   required
                 />

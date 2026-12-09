@@ -18,11 +18,11 @@ try {
       ],
       components: {
         securitySchemes: {
-          UserDniHeader: {
-            type: 'apiKey',
-            in: 'header',
-            name: 'x-user-dni',
-            description: 'DNI del usuario para verificación de permisos de Super Admin (ej: 44122509)',
+          BearerAuth: {
+            type: 'http',
+            scheme: 'bearer',
+            bearerFormat: 'JWT',
+            description: 'Token JWT firmado emitido por POST /api/auth/login',
           },
         },
       },

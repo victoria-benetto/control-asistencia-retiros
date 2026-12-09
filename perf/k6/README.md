@@ -11,10 +11,10 @@ Esta carpeta contiene los 4 escenarios estándar de pruebas de rendimiento con [
 
 ```bash
 # Contra backend local (schema=dev)
-k6 run -e BASE_URL=http://localhost:3001 -e TEST_STUDENT_DNI=52041890 perf/k6/load.js
+k6 run -e BASE_URL=http://localhost:3001 -e TEST_STUDENT_DNI=55111222 perf/k6/load.js
 
 # Prueba de picos contra entorno develop/preview
-k6 run -e BASE_URL=https://<tu-url-develop>.vercel.app -e TEST_STUDENT_DNI=52041890 perf/k6/spike.js
+k6 run -e BASE_URL=https://<tu-url-develop>.vercel.app -e TEST_STUDENT_DNI=55111222 perf/k6/spike.js
 ```
 
 ## Ejecución desde GitHub Actions

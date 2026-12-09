@@ -6,9 +6,9 @@ import { normalizeVapidSubject } from '../utils/webPush';
 import { signAuthToken } from '../utils/auth';
 
 const superAdminAuth = `Bearer ${signAuthToken({
-  sub: 'super-admin-victoria-44122509',
+  sub: 'super-admin-test-id',
   role: 'SUPER_ADMIN',
-  dni: '44122509',
+  dni: '90000001',
   fullName: 'Victoria',
 })}`;
 
