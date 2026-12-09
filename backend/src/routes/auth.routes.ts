@@ -177,6 +177,7 @@ router.post('/login', loginRateLimiter, async (req: Request, res: Response) => {
           schedule: student.schedule,
           termsAcceptedAt: student.termsAcceptedAt,
           termsVersion: student.termsVersion,
+          createdAt: student.createdAt,
           authorizedPeople: student.authorizedPeople,
           attendances: student.attendances,
         },

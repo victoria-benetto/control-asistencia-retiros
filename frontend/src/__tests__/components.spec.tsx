@@ -948,5 +948,75 @@ describe('Frontend Component Unit & Integration Tests', () => {
         )
       ).toBe(false);
     });
+
+    it('ParentPortal hydrates createdAt from /api/students/:id so a student enrolled this month never sees prior-month debt', async () => {
+      const now = new Date();
+      const currentMonthStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+      const createdThisMonthIso = new Date(now.getFullYear(), now.getMonth(), 2, 14, 0, 0).toISOString();
+
+      // Sesión previa en localStorage SIN createdAt (escenario real del hotfix)
+      const cachedStudent: Student & { attendances: AttendanceRecord[] } = {
+        id: 'student-new-dec',
+        dni: '54999888',
+        firstName: 'Sofía',
+        lastName: 'NuevaDiciembre',
+        shift: 'Lunes y miércoles de 8 a 10',
+        plan: 'DOS_VECES',
+        monthlyFee: 37000,
+        status: 'ACTIVE',
+        termsAcceptedAt: createdThisMonthIso,
+        termsVersion: '2026.11',
+        authorizedPeople: [],
+        attendances: [],
+      };
+      localStorage.setItem('vulpiare_session_active', JSON.stringify({ type: 'PARENT', student: cachedStudent }));
+
+      global.fetch = vi.fn().mockImplementation((url: string) => {
+        if (url.includes('/api/students/student-new-dec')) {
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({ ...cachedStudent, createdAt: createdThisMonthIso }),
+          });
+        }
+        if (url.includes('/api/payments/concepts')) {
+          return Promise.resolve({
+            ok: true,
+            json: async () => [{ id: 'c1', name: 'Cuota Mensual', amount: 37000, isActive: true }],
+          });
+        }
+        if (url.includes('/api/payments')) {
+          return Promise.resolve({
+            ok: true,
+            json: async () => [
+              {
+                id: 'pay-dec-1',
+                studentId: 'student-new-dec',
+                month: currentMonthStr,
+                amount: 37000,
+                expectedAmount: 37000,
+                concept: 'Cuota Mensual',
+                paymentMethod: 'TRANSFER',
+                paidAt: createdThisMonthIso,
+              },
+            ],
+          });
+        }
+        return Promise.resolve({ ok: true, json: async () => [] });
+      });
+
+      render(<ParentPortal student={cachedStudent} onLogout={vi.fn()} />);
+
+      await waitFor(() => {
+        expect(screen.getByText(/Sofía NuevaDiciembre/i)).toBeInTheDocument();
+        // Verificar que sincronizó createdAt en localStorage
+        const saved = JSON.parse(localStorage.getItem('vulpiare_session_active') || '{}');
+        expect(saved.student.createdAt).toBe(createdThisMonthIso);
+      });
+
+      // Jamás debe mostrar deuda de meses anteriores ni mencionar Noviembre adeudado
+      expect(screen.queryByText(/mes anterior pendiente/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/meses anteriores pendientes/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Cuota anterior adeudada/i)).not.toBeInTheDocument();
+    });
   });
 });

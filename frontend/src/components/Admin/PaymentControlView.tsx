@@ -143,7 +143,20 @@ export const PaymentControlView: React.FC<PaymentControlViewProps> = ({
       targetYear < currentYear || (targetYear === currentYear && targetMonth < currentMonth);
     const isCurrentMonth = targetYear === currentYear && targetMonth === currentMonth;
 
-    return students.map((student) => {
+    return students
+      .filter((student) => {
+        // Si la alumna fue dada de alta en un mes posterior al período consultado y no tiene pagos en este período,
+        // no corresponde mostrarla como deudora de meses anteriores a su ingreso.
+        if (!student.createdAt) return true;
+        const parsedCreated = new Date(student.createdAt);
+        if (Number.isNaN(parsedCreated.getTime())) return true;
+        const createdMonthStr = `${parsedCreated.getFullYear()}-${String(parsedCreated.getMonth() + 1).padStart(2, '0')}`;
+        if (createdMonthStr > selectedMonth) {
+          return payments.some((p) => p.studentId === student.id);
+        }
+        return true;
+      })
+      .map((student) => {
       // Buscar si tiene pago registrado para este mes
       const studentPayments = payments.filter((p) => p.studentId === student.id);
       const cuotaPayments = studentPayments.filter((p) => !isNonCuotaConcept(p.concept));

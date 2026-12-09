@@ -147,16 +147,45 @@ export const ParentPortal: React.FC<ParentPortalProps> = ({ student, onLogout })
     async function loadData() {
       try {
         setLoadingPayments(true);
-        const [paymentData, conceptData, attendanceData, cancellationsData] = await Promise.all([
+        const [paymentData, conceptData, attendanceData, cancellationsData, freshStudent] = await Promise.all([
           getPayments(undefined, student.id).catch(() => []),
           getPaymentConcepts().catch(() => []),
           getStudentAttendances(student.id).catch(() => null),
           getStudentClassCancellations(student.id).catch(() => []),
+          getStudentById(student.id).catch(() => null),
         ]);
         if (isMounted) {
           setPayments(paymentData || []);
           setConcepts(conceptData || []);
           setClassCancellations(Array.isArray(cancellationsData) ? cancellationsData : []);
+          if (
+            freshStudent &&
+            typeof freshStudent === 'object' &&
+            !Array.isArray(freshStudent) &&
+            freshStudent.id === student.id
+          ) {
+            setCurrentStudent((prev) => ({
+              ...prev,
+              ...freshStudent,
+              attendances: Array.isArray(attendanceData) ? attendanceData : prev.attendances,
+            }));
+            try {
+              const raw = localStorage.getItem(SESSION_STORAGE_KEY);
+              if (raw) {
+                const parsed = JSON.parse(raw);
+                if (parsed.type === 'PARENT' && parsed.student) {
+                  parsed.student = {
+                    ...parsed.student,
+                    ...freshStudent,
+                    attendances: Array.isArray(attendanceData) ? attendanceData : parsed.student.attendances,
+                  };
+                  localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(parsed));
+                }
+              }
+            } catch (err) {
+              console.error('Error al sincronizar datos actualizados de alumna:', err);
+            }
+          }
           if (Array.isArray(attendanceData)) {
             setLocalAttendances(attendanceData);
             updatePersistentSessionAttendances(attendanceData);

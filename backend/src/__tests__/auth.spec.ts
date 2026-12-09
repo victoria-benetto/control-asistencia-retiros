@@ -99,6 +99,33 @@ describe('Unified Auth & Access Flow Integration Tests', () => {
     expect(res.body.error).toBe('El DNI es requerido.');
   });
 
+  it('Parent/Student login returns createdAt so prior months before enrollment are never charged', async () => {
+    const testDni = `95${Date.now().toString().slice(-6)}`;
+    const created = await prisma.student.create({
+      data: {
+        firstName: 'Nueva',
+        lastName: 'Diciembre',
+        dni: testDni,
+        shift: 'Lunes y miércoles de 8 a 10',
+        status: 'ACTIVE',
+      },
+    });
+
+    try {
+      const res = await request(app)
+        .post('/api/auth/login')
+        .send({ dni: testDni });
+
+      expect(res.status).toBe(200);
+      expect(res.body.type).toBe('PARENT');
+      expect(res.body.student.id).toBe(created.id);
+      expect(res.body.student.createdAt).toBeDefined();
+      expect(new Date(res.body.student.createdAt).toISOString()).toBe(created.createdAt.toISOString());
+    } finally {
+      await prisma.student.deleteMany({ where: { id: created.id } });
+    }
+  });
+
   it('Non-existent DNI returns 404', async () => {
     const res = await request(app)
       .post('/api/auth/login')
