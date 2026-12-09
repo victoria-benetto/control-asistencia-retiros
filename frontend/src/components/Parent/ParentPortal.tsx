@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { CheckCircle2, Clock, AlertCircle, Bell, X } from 'lucide-react';
 import { Student, AttendanceRecord, PaymentRecord, PaymentConcept, ClassCancellationParent, RsvpResponse } from '../../types';
-import { isNonCuotaConcept, isClaseSueltaConcept, calculatePreviousUnpaidMonths, getMakeupWindowStartDate, formatShiftLabel } from '../../utils/plans';
+import { isNonCuotaConcept, isClaseSueltaConcept, calculatePreviousUnpaidMonths, normalizeInactiveMonths, getMakeupWindowStartDate, formatShiftLabel } from '../../utils/plans';
 import { getPayments, getPaymentConcepts, cancelMakeupClass, getStudentAttendances, getStudentById, acceptStudentTerms, getStudentClassCancellations, submitRecoveryRsvp } from '../../services/api';
 import { TermsAndConditionsModal } from './TermsAndConditionsModal';
 import { ParentHeader } from './ParentHeader';
@@ -336,15 +336,16 @@ export const ParentPortal: React.FC<ParentPortalProps> = ({ student, onLogout })
   }, [currentMonthCuotaPayments]);
 
   const currentExpectedFee = useMemo(() => {
-    if (student.plan === 'LIBERADO') return 0;
+    if (currentStudent.plan === 'LIBERADO') return 0;
+    if (normalizeInactiveMonths(currentStudent.inactiveMonths).includes(currentMonthStr)) return 0;
     if (currentMonthCuotaPayments.length > 0 && currentMonthCuotaPayments[0].expectedAmount) {
       return currentMonthCuotaPayments[0].expectedAmount;
     }
-    const baseFee = student.monthlyFee || defaultMonthlyFee;
+    const baseFee = currentStudent.monthlyFee || defaultMonthlyFee;
     // El 10% de recargo rige a partir del día 11 (hasta las 23:59 del 10 se abona precio base)
     const isOverdue = currentDayOfMonth > 10;
     return isOverdue ? Math.round(baseFee * 1.1) : baseFee;
-  }, [currentMonthCuotaPayments, student.plan, student.monthlyFee, defaultMonthlyFee, currentDayOfMonth]);
+  }, [currentMonthCuotaPayments, currentStudent.plan, currentStudent.monthlyFee, currentStudent.inactiveMonths, currentMonthStr, defaultMonthlyFee, currentDayOfMonth]);
 
   const currentRemainingDebt = Math.max(0, currentExpectedFee - currentMonthPaid);
 
@@ -355,6 +356,7 @@ export const ParentPortal: React.FC<ParentPortalProps> = ({ student, onLogout })
       studentPlan: currentStudent.plan,
       studentMonthlyFee: currentStudent.monthlyFee,
       studentCreatedAt: currentStudent.createdAt,
+      inactiveMonths: currentStudent.inactiveMonths,
       defaultMonthlyFee,
       currentMonthStr,
       payments,
@@ -364,6 +366,7 @@ export const ParentPortal: React.FC<ParentPortalProps> = ({ student, onLogout })
     currentStudent.plan,
     currentStudent.monthlyFee,
     currentStudent.createdAt,
+    currentStudent.inactiveMonths,
     defaultMonthlyFee,
     currentMonthStr,
     payments,

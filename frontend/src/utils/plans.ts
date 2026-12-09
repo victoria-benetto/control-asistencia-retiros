@@ -173,6 +173,20 @@ export interface PreviousUnpaidMonth {
 // Primer mes desde el cual se registran y controlan cuotas mensuales en el sistema
 export const PAYMENT_TRACKING_START_MONTH = '2026-11';
 
+const MONTH_KEY_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+export function normalizeInactiveMonths(raw?: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const set = new Set<string>();
+  for (const item of raw) {
+    if (typeof item === 'string') {
+      const clean = item.trim();
+      if (MONTH_KEY_RE.test(clean)) set.add(clean);
+    }
+  }
+  return Array.from(set).sort();
+}
+
 /**
  * Calcula todos los meses previos al mes en curso en los que la alumna registra deuda.
  * - Comienza desde Noviembre 2026 o desde el mes de alta de la alumna (lo que sea posterior).
@@ -183,6 +197,7 @@ export function calculatePreviousUnpaidMonths(params: {
   studentPlan?: string | null;
   studentMonthlyFee?: number | null;
   studentCreatedAt?: string | null;
+  inactiveMonths?: string[] | null;
   defaultMonthlyFee: number;
   currentMonthStr: string;
   payments: Array<{
@@ -196,10 +211,13 @@ export function calculatePreviousUnpaidMonths(params: {
     studentPlan,
     studentMonthlyFee,
     studentCreatedAt,
+    inactiveMonths,
     defaultMonthlyFee,
     currentMonthStr,
     payments,
   } = params;
+
+  const exemptMonths = new Set(normalizeInactiveMonths(inactiveMonths));
 
   if (studentPlan === 'LIBERADO' || studentPlan === 'CLASE_SUELTA') {
     return [];
@@ -243,24 +261,26 @@ export function calculatePreviousUnpaidMonths(params: {
 
   while (y < curYear || (y === curYear && m < curM)) {
     const mStr = `${y}-${String(m).padStart(2, '0')}`;
-    const monthPayments = payments.filter(
-      (p) => p.month === mStr && (!isNonCuotaConcept(p.concept) || isClaseSueltaConcept(p.concept))
-    );
-    const paidAmount = monthPayments.reduce((sum, p) => sum + (p.amount || 0), 0);
+    if (!exemptMonths.has(mStr)) {
+      const monthPayments = payments.filter(
+        (p) => p.month === mStr && (!isNonCuotaConcept(p.concept) || isClaseSueltaConcept(p.concept))
+      );
+      const paidAmount = monthPayments.reduce((sum, p) => sum + (p.amount || 0), 0);
 
-    const expectedAmount =
-      monthPayments.length > 0 && monthPayments[0].expectedAmount && monthPayments[0].expectedAmount > 0
-        ? monthPayments[0].expectedAmount
-        : Math.round(baseFee * 1.1);
+      const expectedAmount =
+        monthPayments.length > 0 && monthPayments[0].expectedAmount && monthPayments[0].expectedAmount > 0
+          ? monthPayments[0].expectedAmount
+          : Math.round(baseFee * 1.1);
 
-    const remainingDebt = Math.max(0, expectedAmount - paidAmount);
-    if (remainingDebt > 0) {
-      result.push({
-        month: mStr,
-        expectedAmount,
-        paidAmount,
-        remainingDebt,
-      });
+      const remainingDebt = Math.max(0, expectedAmount - paidAmount);
+      if (remainingDebt > 0) {
+        result.push({
+          month: mStr,
+          expectedAmount,
+          paidAmount,
+          remainingDebt,
+        });
+      }
     }
 
     m += 1;

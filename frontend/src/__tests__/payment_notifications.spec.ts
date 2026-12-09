@@ -218,4 +218,18 @@ describe('Cálculo de Meses Previos Adeudados (calculatePreviousUnpaidMonths)', 
       })
     ).toEqual([]);
   });
+
+  it('omite meses marcados en inactiveMonths (ej. inactiva temporal en Noviembre que retoma en Diciembre)', () => {
+    const result = calculatePreviousUnpaidMonths({
+      studentPlan: 'TRES_VECES',
+      studentMonthlyFee: 40000,
+      studentCreatedAt: '2026-10-05T02:01:54.872Z',
+      inactiveMonths: ['2026-11'],
+      defaultMonthlyFee: 40000,
+      currentMonthStr: '2026-12',
+      payments: [],
+    });
+
+    expect(result).toEqual([]);
+  });
 });

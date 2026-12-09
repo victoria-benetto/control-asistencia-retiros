@@ -8,6 +8,7 @@ import { RegisterPaymentView } from '../components/Admin/RegisterPaymentView';
 import { PaymentConceptsManagement } from '../components/Admin/PaymentConceptsManagement';
 import { FixedExpensesView } from '../components/Admin/FixedExpensesView';
 import { RevenueReportsView } from '../components/Admin/RevenueReportsView';
+import { StudentManagement } from '../components/Admin/StudentManagement';
 import { Student, AdminUser, PaymentRecord, PaymentConcept, FixedExpense } from '../types';
 
 describe('Navbar Gestiones & Pagos Integration Tests', () => {
@@ -430,6 +431,150 @@ describe('RegisterPaymentView Component Integration Tests', () => {
         '_blank'
       );
       expect(onBack).toHaveBeenCalled();
+    });
+  });
+
+  it('allows selecting a past overdue month (e.g. November $44.000) without creating false surplus into December', async () => {
+    const studentWith40k: Student = {
+      id: 'st-nov-debt',
+      firstName: 'Camila',
+      lastName: 'DeudaNov',
+      dni: '44556677',
+      shift: 'Lunes, miércoles y viernes de 17:30 a 19',
+      plan: 'TRES_VECES',
+      monthlyFee: 40000,
+      status: 'ACTIVE',
+      createdAt: '2026-10-10T14:00:00.000Z',
+      authorizedPeople: [],
+    };
+    const cuotaConcept: PaymentConcept = {
+      id: 'concept-cuota',
+      name: 'Cuota Mensual',
+      amount: 40000,
+      isActive: true,
+    };
+
+    global.fetch = vi.fn().mockImplementation((url: string, opts?: any) => {
+      if (url.includes('/api/students')) {
+        return Promise.resolve({ ok: true, json: async () => [studentWith40k] });
+      }
+      if (url.includes('/api/payments/concepts')) {
+        return Promise.resolve({ ok: true, json: async () => [cuotaConcept] });
+      }
+      if (url.includes('/api/payments') && opts?.method === 'POST') {
+        const body = JSON.parse(opts.body);
+        return Promise.resolve({ ok: true, json: async () => ({ id: 'pay-nov-ok', ...body }) });
+      }
+      if (url.includes('/api/payments')) {
+        return Promise.resolve({ ok: true, json: async () => [] });
+      }
+      return Promise.resolve({ ok: true, json: async () => [] });
+    });
+
+    const onBack = vi.fn();
+    render(
+      <RegisterPaymentView
+        user={superAdminUser}
+        onBack={onBack}
+        preselectedStudentId="st-nov-debt"
+        preselectedMonth="2026-11"
+      />
+    );
+
+    // Para Noviembre 2026 (vencido): debe sugerir $44.000 (40.000 + 10%) y marcar Pago Completo (SIN excedente)
+    await waitFor(() => {
+      expect(screen.getByText('44.000')).toBeInTheDocument();
+      expect(screen.getByText(/Pago Completo/i)).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/Pago con Excedente/i)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Confirmar y Emitir Recibo/i }));
+
+    await waitFor(() => {
+      expect(global.fetch).toHaveBeenCalledWith(
+        '/api/payments',
+        expect.objectContaining({
+          method: 'POST',
+          body: expect.stringContaining('"month":"2026-11"'),
+        })
+      );
+      expect(global.fetch).toHaveBeenCalledWith(
+        '/api/payments',
+        expect.objectContaining({
+          method: 'POST',
+          body: expect.stringContaining('"expectedAmount":44000'),
+        })
+      );
+      expect(global.fetch).toHaveBeenCalledWith(
+        '/api/payments',
+        expect.objectContaining({
+          method: 'POST',
+          body: expect.stringContaining('"amount":44000'),
+        })
+      );
+    });
+  });
+
+  it('StudentManagement history modal loads and displays student payments in the Pagos y Seguros tab', async () => {
+    const mockSt: Student = {
+      id: 'st-hist-1',
+      firstName: 'Valentina',
+      lastName: 'Pagos',
+      dni: '51112222',
+      shift: 'Martes y Jueves de 16 a 18',
+      plan: 'DOS_VECES',
+      monthlyFee: 37000,
+      status: 'ACTIVE',
+      inactiveMonths: ['2026-11'],
+      authorizedPeople: [],
+      attendances: [],
+    };
+    const mockPay: PaymentRecord = {
+      id: 'pay-hist-1',
+      studentId: 'st-hist-1',
+      month: '2026-12',
+      amount: 37000,
+      expectedAmount: 37000,
+      concept: 'Cuota Mensual',
+      paymentMethod: 'TRANSFER',
+      paidAt: '2026-12-05T15:00:00.000Z',
+    };
+
+    global.fetch = vi.fn().mockImplementation((url: string) => {
+      if (url.includes('/api/students/shifts')) {
+        return Promise.resolve({ ok: true, json: async () => ['Martes y Jueves de 16 a 18'] });
+      }
+      if (url.includes('/api/students')) {
+        return Promise.resolve({ ok: true, json: async () => [mockSt] });
+      }
+      if (url.includes('/api/attendance/student/')) {
+        return Promise.resolve({ ok: true, json: async () => [] });
+      }
+      if (url.includes('/api/payments')) {
+        return Promise.resolve({ ok: true, json: async () => [mockPay] });
+      }
+      return Promise.resolve({ ok: true, json: async () => [] });
+    });
+
+    render(<StudentManagement user={superAdminUser} />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Valentina Pagos')).toBeInTheDocument();
+      expect(screen.getByText(/Sin cobro: Noviembre de 2026/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Historial/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Pagos y Seguros/i })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Pagos y Seguros/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Cuota Mensual')).toBeInTheDocument();
+      expect(screen.getByText('$37.000')).toBeInTheDocument();
+      expect(screen.getAllByText(/Diciembre de 2026/i).length).toBeGreaterThanOrEqual(1);
     });
   });
 });

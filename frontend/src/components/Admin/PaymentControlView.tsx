@@ -24,12 +24,12 @@ import {
 } from 'lucide-react';
 import { getStudents, getPayments, savePayment, updatePayment, deletePayment, resetMonthPayments, getShifts } from '../../services/api';
 import { Student, PaymentRecord, AdminUser, OFFICIAL_SHIFTS } from '../../types';
-import { isNonCuotaConcept, isClaseSueltaConcept, formatShiftLabel } from '../../utils/plans';
+import { isNonCuotaConcept, isClaseSueltaConcept, formatShiftLabel, normalizeInactiveMonths } from '../../utils/plans';
 import { ConfirmModal, ToastNotification } from '../Common/ConfirmModal';
 
 interface PaymentControlViewProps {
   user: AdminUser;
-  onNavigateToRegisterPayment?: (studentId?: string) => void;
+  onNavigateToRegisterPayment?: (studentId?: string, month?: string) => void;
 }
 
 // Cuota base por defecto en VULPIARE
@@ -145,6 +145,11 @@ export const PaymentControlView: React.FC<PaymentControlViewProps> = ({
 
     return students
       .filter((student) => {
+        const hasMonthPayment = payments.some((p) => p.studentId === student.id);
+        // Si la alumna estuvo inactiva temporal en el mes consultado y no registró pagos, no corresponde cobrarle ese mes
+        if (normalizeInactiveMonths(student.inactiveMonths).includes(selectedMonth) && !hasMonthPayment) {
+          return false;
+        }
         // Si la alumna fue dada de alta en un mes posterior al período consultado y no tiene pagos en este período,
         // no corresponde mostrarla como deudora de meses anteriores a su ingreso.
         if (!student.createdAt) return true;
@@ -152,7 +157,7 @@ export const PaymentControlView: React.FC<PaymentControlViewProps> = ({
         if (Number.isNaN(parsedCreated.getTime())) return true;
         const createdMonthStr = `${parsedCreated.getFullYear()}-${String(parsedCreated.getMonth() + 1).padStart(2, '0')}`;
         if (createdMonthStr > selectedMonth) {
-          return payments.some((p) => p.studentId === student.id);
+          return hasMonthPayment;
         }
         return true;
       })
@@ -627,7 +632,7 @@ export const PaymentControlView: React.FC<PaymentControlViewProps> = ({
           {/* BOTÓN BLANCO PRINCIPAL: REGISTRAR NUEVO PAGO */}
           {onNavigateToRegisterPayment && (
             <button
-              onClick={() => onNavigateToRegisterPayment()}
+              onClick={() => onNavigateToRegisterPayment(undefined, selectedMonth)}
               type="button"
               id="btn-nuevo-pago"
               className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-2xl bg-white text-purple-700 shadow-lg font-extrabold text-xs sm:text-sm hover:bg-purple-50 active:scale-98 transition-all"
@@ -1314,7 +1319,7 @@ export const PaymentControlView: React.FC<PaymentControlViewProps> = ({
                   type="button"
                   onClick={() => {
                     setPaymentModalOpen(false);
-                    onNavigateToRegisterPayment(targetStudent.id);
+                    onNavigateToRegisterPayment(targetStudent.id, selectedMonth);
                   }}
                   className="text-[11px] font-bold text-purple-700 hover:text-purple-900 hover:underline"
                 >

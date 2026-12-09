@@ -1,7 +1,22 @@
 import { Router, Request, Response } from 'express';
 import { prisma } from '../utils/prisma';
 import { validatePlanSchedule, STUDENT_PLANS } from '../utils/plans';
+import { getTodayDateString } from '../utils/date';
 import { requireSuperAdmin, hashPassword } from '../utils/auth';
+
+const MONTH_KEY_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+function normalizeInactiveMonths(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const valid = new Set<string>();
+  for (const item of raw) {
+    if (typeof item === 'string') {
+      const clean = item.trim();
+      if (MONTH_KEY_RE.test(clean)) valid.add(clean);
+    }
+  }
+  return Array.from(valid).sort();
+}
 
 const router = Router();
 
@@ -163,7 +178,7 @@ router.delete('/teachers/:id', requireSuperAdmin, async (req: Request, res: Resp
  */
 router.post('/students', requireSuperAdmin, async (req: Request, res: Response) => {
   try {
-    const { firstName, lastName, dni, status, notes, phone, authorizedPeople, plan, schedule } = req.body;
+    const { firstName, lastName, dni, status, notes, phone, authorizedPeople, plan, schedule, inactiveMonths } = req.body;
     let { shift } = req.body;
     if (!firstName || !lastName || !dni || (!shift && !plan)) {
       return res.status(400).json({ error: 'Nombre, Apellido, DNI y Plan/Turno son requeridos.' });
@@ -200,6 +215,11 @@ router.post('/students', requireSuperAdmin, async (req: Request, res: Response) 
           }))
       : [];
 
+    const cleanInactiveMonths = normalizeInactiveMonths(inactiveMonths);
+    if ((validStatus === 'TEMPORARILY_INACTIVE' || validStatus === 'INACTIVE') && cleanInactiveMonths.length === 0) {
+      cleanInactiveMonths.push(getTodayDateString().slice(0, 7));
+    }
+
     const student = await prisma.student.create({
       data: {
         firstName: firstName.trim(),
@@ -209,6 +229,7 @@ router.post('/students', requireSuperAdmin, async (req: Request, res: Response) 
         status: validStatus,
         notes: notes ? notes.trim() : '',
         phone: phone && String(phone).trim() ? String(phone).trim() : null,
+        inactiveMonths: cleanInactiveMonths,
         ...planData,
         authorizedPeople: {
           create: validPeople,
@@ -254,7 +275,7 @@ router.post('/students', requireSuperAdmin, async (req: Request, res: Response) 
 router.put('/students/:id', requireSuperAdmin, async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const { firstName, lastName, dni, shift, status, notes, phone, authorizedPeople, plan, schedule } = req.body;
+    const { firstName, lastName, dni, shift, status, notes, phone, authorizedPeople, plan, schedule, inactiveMonths } = req.body;
 
     const student = await prisma.student.findUnique({ where: { id } });
     if (!student) {
@@ -275,6 +296,23 @@ router.put('/students/:id', requireSuperAdmin, async (req: Request, res: Respons
     if (shift && !plan) updateData.shift = shift.trim();
     if (status && ['ACTIVE', 'TEMPORARILY_INACTIVE', 'INACTIVE'].includes(status)) {
       updateData.status = status;
+    }
+    if (inactiveMonths !== undefined) {
+      updateData.inactiveMonths = normalizeInactiveMonths(inactiveMonths);
+    } else if (status === 'TEMPORARILY_INACTIVE' || status === 'INACTIVE') {
+      // Al pasar a inactiva temporal/inactiva sin editar explícitamente la lista, registrar el mes corriente como exento de cobro
+      const currentMonth = getTodayDateString().slice(0, 7);
+      const merged = new Set(normalizeInactiveMonths((student as any).inactiveMonths));
+      merged.add(currentMonth);
+      updateData.inactiveMonths = Array.from(merged).sort();
+    } else if (status === 'ACTIVE' && student.status !== 'ACTIVE') {
+      // Al reactivar a una alumna en el mes actual, mantener intactos los meses previos inactivos (ej. Noviembre)
+      // pero quitar únicamente el mes actual si estaba marcado para que el mes en que retoma sí se cobre.
+      const currentMonth = getTodayDateString().slice(0, 7);
+      const existingInactive = normalizeInactiveMonths((student as any).inactiveMonths);
+      if (existingInactive.includes(currentMonth)) {
+        updateData.inactiveMonths = existingInactive.filter((m) => m !== currentMonth);
+      }
     }
     if (notes !== undefined) updateData.notes = notes.trim();
     if (phone !== undefined) {

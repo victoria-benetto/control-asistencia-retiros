@@ -24,7 +24,13 @@ import {
   getPayments,
 } from '../../services/api';
 import { Student, PaymentConcept, AdminUser, PaymentMethod, PaymentRecord } from '../../types';
-import { isNonCuotaConcept, isClaseSueltaConcept, isLiberadoConcept, formatShiftLabel } from '../../utils/plans';
+import {
+  isNonCuotaConcept,
+  isClaseSueltaConcept,
+  isLiberadoConcept,
+  formatShiftLabel,
+  calculatePreviousUnpaidMonths,
+} from '../../utils/plans';
 
 function getNextMonth(monthStr: string): string {
   const [yearStr, monthNumStr] = (monthStr || '').split('-');
@@ -68,12 +74,14 @@ interface RegisterPaymentViewProps {
   user: AdminUser;
   onBack: () => void;
   preselectedStudentId?: string;
+  preselectedMonth?: string;
 }
 
 export const RegisterPaymentView: React.FC<RegisterPaymentViewProps> = ({
   user,
   onBack,
   preselectedStudentId,
+  preselectedMonth,
 }) => {
   const [students, setStudents] = useState<Student[]>([]);
   const [concepts, setConcepts] = useState<PaymentConcept[]>([]);
@@ -97,17 +105,27 @@ export const RegisterPaymentView: React.FC<RegisterPaymentViewProps> = ({
   const [operationNumber, setOperationNumber] = useState<string>('');
   const [receiptBase64, setReceiptBase64] = useState<string | null>(null);
 
-  // Fecha de Cobro
+  // Fecha de Cobro (día efectivo en que ingresa el dinero)
   const [paymentDate, setPaymentDate] = useState<string>(() => {
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   });
 
+  // Mes / Período al que corresponde la cuota o pago (independiente de la fecha de cobro)
+  const currentMonthStr = useMemo(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  }, []);
+  const currentDayOfMonth = useMemo(() => new Date().getDate(), []);
+
+  const [billingMonth, setBillingMonth] = useState<string>(() => preselectedMonth || currentMonthStr);
+  const [hasManualMonthChoice, setHasManualMonthChoice] = useState<boolean>(Boolean(preselectedMonth));
+  const [allStudentPayments, setAllStudentPayments] = useState<PaymentRecord[]>([]);
+
   // Switch de Envío de Recibo por WhatsApp
   const [sendWhatsAppReceipt, setSendWhatsAppReceipt] = useState<boolean>(true);
 
   const [notes, setNotes] = useState<string>('');
-  const [existingMonthPayments, setExistingMonthPayments] = useState<PaymentRecord[]>([]);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [toast, setToast] = useState<{ message: string; type?: 'success' | 'error' | 'info' } | null>(null);
 
@@ -147,42 +165,60 @@ export const RegisterPaymentView: React.FC<RegisterPaymentViewProps> = ({
     loadAll();
   }, [preselectedStudentId]);
 
-  // Al cambiar de concepto, actualizar monto si el usuario no lo estaba editando libremente
+  // Al cambiar de concepto, resetear edición manual (el efecto de período/concepto recalcula el monto exacto)
   const handleSelectConcept = (concept: PaymentConcept) => {
     setSelectedConcept(concept);
     setClaseSueltaQuantity(1);
+    setIsEditingAmount(false);
     if (isLiberadoConcept(concept.name)) {
       setAmountReceived(0);
-    } else {
-      const targetAmount = (concept.name.toLowerCase().includes('cuota') && selectedStudent?.monthlyFee)
-        ? selectedStudent.monthlyFee
-        : concept.amount;
-      setAmountReceived(targetAmount);
+    } else if (isNonCuotaConcept(concept.name)) {
+      setAmountReceived(concept.amount);
     }
-    setIsEditingAmount(false);
   };
 
-  // Consultar pagos del mes de la alumna para acumulación y detección de deuda previa
+  // Consultar historial completo de pagos de la alumna para detectar meses anteriores adeudados y pagos parciales
   useEffect(() => {
     if (!selectedStudent) {
-      setExistingMonthPayments([]);
+      setAllStudentPayments([]);
       return;
     }
-    const paymentMonth = paymentDate.substring(0, 7);
-    getPayments(paymentMonth, selectedStudent.id)
+    let cancelled = false;
+    getPayments(undefined, selectedStudent.id)
       .then((records) => {
+        if (cancelled) return;
         const validList = Array.isArray(records) ? records : [];
-        setExistingMonthPayments(validList);
-        const alreadyPaid = validList.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
-        const exp = (selectedConcept?.name.toLowerCase().includes('cuota') && selectedStudent?.monthlyFee)
-          ? selectedStudent.monthlyFee
-          : (selectedConcept ? selectedConcept.amount : (selectedStudent?.monthlyFee || 22000));
-        if (alreadyPaid > 0 && alreadyPaid < exp && !isEditingAmount) {
-          setAmountReceived(exp - alreadyPaid);
-        }
+        setAllStudentPayments(validList);
       })
       .catch((err) => console.warn('Error fetching student payments:', err));
-  }, [selectedStudent, paymentDate, selectedConcept, isEditingAmount]);
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedStudent]);
+
+  // Meses previos adeudados por la alumna seleccionada (respetando alta y meses inactivos)
+  const defaultCuotaConceptAmount = useMemo(() => {
+    const activeCuota = concepts.find((c) => c.isActive && c.name.toLowerCase().includes('cuota'));
+    return activeCuota?.amount || concepts[0]?.amount || 22000;
+  }, [concepts]);
+
+  const unpaidPreviousMonths = useMemo(() => {
+    if (!selectedStudent) return [];
+    return calculatePreviousUnpaidMonths({
+      studentPlan: selectedStudent.plan,
+      studentMonthlyFee: selectedStudent.monthlyFee,
+      studentCreatedAt: selectedStudent.createdAt,
+      inactiveMonths: selectedStudent.inactiveMonths,
+      defaultMonthlyFee: defaultCuotaConceptAmount,
+      currentMonthStr,
+      payments: allStudentPayments,
+    });
+  }, [selectedStudent, defaultCuotaConceptAmount, currentMonthStr, allStudentPayments]);
+
+  const existingMonthPayments = useMemo(
+    () => allStudentPayments.filter((p) => p.month === billingMonth),
+    [allStudentPayments, billingMonth]
+  );
 
   // Filtrar alumnas en el buscador con lupa
   const filteredStudents = useMemo(() => {
@@ -215,20 +251,66 @@ export const RegisterPaymentView: React.FC<RegisterPaymentViewProps> = ({
   }, [existingMonthPayments, isNonCuota]);
 
   const defaultFee = selectedStudent?.monthlyFee || 22000;
+  const baseCuotaAmount = selectedConcept
+    ? (selectedConcept.name.toLowerCase().includes('cuota') && selectedStudent?.monthlyFee
+        ? selectedStudent.monthlyFee
+        : selectedConcept.amount)
+    : defaultFee;
+
+  // Para meses anteriores al corriente (o mes corriente después del día 10), la cuota incluye 10% de recargo por mora
+  const isPastBillingMonth = billingMonth < currentMonthStr;
+  const isCurrentBillingMonthOverdue = billingMonth === currentMonthStr && currentDayOfMonth > 10;
+  const appliesOverdueSurcharge = !isNonCuota && (isPastBillingMonth || isCurrentBillingMonthOverdue);
+
+  const existingExpectedForMonth = useMemo(() => {
+    if (isNonCuota) return null;
+    const found = existingMonthPayments.find(
+      (p) => !isNonCuotaConcept(p.concept) && p.expectedAmount && p.expectedAmount > 0
+    );
+    return found?.expectedAmount ?? null;
+  }, [existingMonthPayments, isNonCuota]);
+
   const expectedAmount = isNonCuota
     ? amountReceived
-    : selectedConcept
-    ? (selectedConcept.name.toLowerCase().includes('cuota') && selectedStudent?.monthlyFee ? selectedStudent.monthlyFee : selectedConcept.amount)
-    : defaultFee;
+    : existingExpectedForMonth ?? (appliesOverdueSurcharge ? Math.round(baseCuotaAmount * 1.1) : baseCuotaAmount);
+
+  // Mantener sincronizado el monto sugerido al cambiar de alumna, período o concepto (si el usuario no está editando con lápiz)
+  useEffect(() => {
+    if (isEditingAmount || !selectedConcept) return;
+    if (isLiberadoConcept(selectedConcept.name)) {
+      setAmountReceived(0);
+      return;
+    }
+    if (isNonCuotaConcept(selectedConcept.name)) {
+      if (isClaseSueltaConcept(selectedConcept.name)) {
+        setAmountReceived(claseSueltaQuantity * selectedConcept.amount);
+      } else {
+        setAmountReceived(selectedConcept.amount);
+      }
+      return;
+    }
+    const remainingForMonth = Math.max(0, expectedAmount - alreadyPaidThisMonth);
+    setAmountReceived(remainingForMonth > 0 ? remainingForMonth : expectedAmount);
+  }, [
+    selectedStudent?.id,
+    billingMonth,
+    selectedConcept?.id,
+    expectedAmount,
+    alreadyPaidThisMonth,
+    isEditingAmount,
+    claseSueltaQuantity,
+  ]);
+
   const totalAfterThisPayment = alreadyPaidThisMonth + amountReceived;
   const isPartialPayment = !isNonCuota && totalAfterThisPayment < expectedAmount;
   const remainingDebt = isPartialPayment ? expectedAmount - totalAfterThisPayment : 0;
 
-  // Detección de excedente que se acreditará al mes siguiente
+  // Detección de excedente que se acreditará al mes siguiente del período abonado
   const neededToCompleteMonth = isNonCuota ? 0 : Math.max(0, expectedAmount - alreadyPaidThisMonth);
   const surplus = isNonCuota ? 0 : Math.max(0, amountReceived - neededToCompleteMonth);
   const isSurplus = !isNonCuota && surplus > 0;
-  const nextMonthKey = useMemo(() => getNextMonth(paymentDate.substring(0, 7)), [paymentDate]);
+  const billingMonthName = useMemo(() => formatMonthLabel(billingMonth), [billingMonth]);
+  const nextMonthKey = useMemo(() => getNextMonth(billingMonth), [billingMonth]);
   const nextMonthName = useMemo(() => formatMonthLabel(nextMonthKey), [nextMonthKey]);
 
   // Subir imagen del comprobante
@@ -271,8 +353,8 @@ export const RegisterPaymentView: React.FC<RegisterPaymentViewProps> = ({
 
     setSubmitting(true);
     try {
-      // Mes correspondiente en formato YYYY-MM
-      const paymentMonth = paymentDate.substring(0, 7);
+      // Mes explícito al que corresponde el pago (ej. 2026-11 si cancela deuda de Noviembre aunque pague en Diciembre)
+      const paymentMonth = billingMonth || paymentDate.substring(0, 7);
 
       const saved = await savePayment({
         studentId: selectedStudent.id,
@@ -319,10 +401,11 @@ export const RegisterPaymentView: React.FC<RegisterPaymentViewProps> = ({
             `💜 *VULPIARE Acrobacia Aérea*\n` +
             `*RECIBO DE PAGO OFICIAL*\n\n` +
             `📄 *Concepto:* ${conceptLabel}\n` +
+            `🗓️ *Período abonado:* ${billingMonthName}\n` +
             `👤 *Alumna:* ${selectedStudent.firstName} ${selectedStudent.lastName} (DNI: ${selectedStudent.dni})\n` +
             `💰 *Monto abonado:* $${amountReceived.toLocaleString('es-AR')}\n` +
             `💳 *Medio de pago:* ${paymentMethod === 'TRANSFER' ? 'Transferencia Bancaria' : 'Efectivo en estudio'}\n` +
-            `📅 *Fecha:* ${formattedDate}\n` +
+            `📅 *Fecha de cobro:* ${formattedDate}\n` +
             (operationNumber.trim() ? `🔢 *Nro. Operación:* ${operationNumber.trim()}\n` : '') +
             statusNotice +
             `\n¡Muchas gracias por formar parte de VULPIARE! ✨`;
@@ -498,6 +581,102 @@ export const RegisterPaymentView: React.FC<RegisterPaymentViewProps> = ({
         )}
       </div>
 
+      {/* 1B. PERÍODO / MES AL QUE CORRESPONDE EL PAGO */}
+      <div className="bg-white rounded-3xl p-5 shadow-sm border border-purple-100 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <label
+            htmlFor="register-payment-billing-month"
+            className="text-[11px] font-extrabold uppercase text-slate-400 tracking-wider block"
+          >
+            Mes / Período al que corresponde el pago
+          </label>
+          <span className="text-[11px] font-black text-purple-800 bg-purple-50 border border-purple-200 px-2.5 py-0.5 rounded-full">
+            {billingMonthName}
+          </span>
+        </div>
+
+        {/* Accesos rápidos de deudas pendientes de meses anteriores + mes actual */}
+        <div className="flex flex-wrap gap-2">
+          {unpaidPreviousMonths.map((debt) => {
+            const isActive = billingMonth === debt.month;
+            return (
+              <button
+                key={debt.month}
+                type="button"
+                onClick={() => {
+                  setBillingMonth(debt.month);
+                  setHasManualMonthChoice(true);
+                  setIsEditingAmount(false);
+                }}
+                className={`px-3 py-2 rounded-2xl text-xs font-extrabold border-2 transition-all flex items-center gap-1.5 ${
+                  isActive
+                    ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
+                    : 'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100'
+                }`}
+              >
+                <AlertTriangle className={`w-3.5 h-3.5 ${isActive ? 'text-white' : 'text-rose-600'}`} />
+                <span>
+                  {formatMonthLabel(debt.month)} (Adeuda ${debt.remainingDebt.toLocaleString('es-AR')})
+                </span>
+              </button>
+            );
+          })}
+
+          <button
+            type="button"
+            onClick={() => {
+              setBillingMonth(currentMonthStr);
+              setHasManualMonthChoice(true);
+              setIsEditingAmount(false);
+            }}
+            className={`px-3 py-2 rounded-2xl text-xs font-extrabold border-2 transition-all ${
+              billingMonth === currentMonthStr
+                ? 'bg-purple-700 text-white border-purple-700 shadow-sm'
+                : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-purple-200'
+            }`}
+          >
+            {formatMonthLabel(currentMonthStr)} (Mes actual)
+          </button>
+        </div>
+
+        {/* Selector libre de cualquier mes/año */}
+        <div className="relative w-full min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+          <Calendar className="w-4 h-4 text-purple-600 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            id="register-payment-billing-month"
+            aria-label="Mes al que corresponde el pago"
+            type="month"
+            value={billingMonth}
+            onChange={(e) => {
+              if (e.target.value) {
+                setBillingMonth(e.target.value);
+                setHasManualMonthChoice(true);
+                setIsEditingAmount(false);
+              }
+            }}
+            className="bg-transparent text-xs font-extrabold text-slate-800 outline-none w-full max-w-full min-w-0 box-border appearance-none pl-9 pr-3 py-2.5"
+          />
+        </div>
+
+        {isPastBillingMonth && !isNonCuota && (
+          <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-bold flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <span>
+              Imputando cuota vencida de <strong>{billingMonthName}</strong> (incluye 10% de recargo por mora: <strong>${expectedAmount.toLocaleString('es-AR')}</strong>). La cuota de <strong>{formatMonthLabel(currentMonthStr)}</strong> permanecerá intacta sin acreditarse como pagada.
+            </span>
+          </div>
+        )}
+
+        {!hasManualMonthChoice && unpaidPreviousMonths.length > 0 && billingMonth === currentMonthStr && !isNonCuota && (
+          <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-900 text-[11px] font-bold flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+            <span>
+              Esta alumna registra deuda en {unpaidPreviousMonths.map((u) => formatMonthLabel(u.month)).join(', ')}. Si te está pagando esa cuota atrasada, seleccionala arriba para no imputarla por error a {formatMonthLabel(currentMonthStr)}.
+            </span>
+          </div>
+        )}
+      </div>
+
       {/* 2. CONCEPTO DE PAGO (CARGADO DINÁMICAMENTE DEL ABM PAGOS) */}
       <div className="bg-white rounded-3xl p-5 shadow-sm border border-slate-100 space-y-2.5">
         <label className="text-[11px] font-extrabold uppercase text-slate-400 tracking-wider block">
@@ -658,7 +837,7 @@ export const RegisterPaymentView: React.FC<RegisterPaymentViewProps> = ({
                 ¡Monto mayor al debido detectado! (${amountReceived.toLocaleString('es-AR')} abonados vs. ${neededToCompleteMonth.toLocaleString('es-AR')} requeridos)
               </p>
               <p className="text-[11px] text-emerald-800 mt-1">
-                La cuota de este mes queda <strong>100% saldada</strong>, y el excedente de{' '}
+                La cuota de <strong>{billingMonthName}</strong> queda <strong>100% saldada</strong>, y el excedente de{' '}
                 <strong className="text-emerald-950 underline font-black">${surplus.toLocaleString('es-AR')}</strong>{' '}
                 se acredita automáticamente como pago a favor para el mes siguiente (<strong>{nextMonthName}</strong>).
               </p>

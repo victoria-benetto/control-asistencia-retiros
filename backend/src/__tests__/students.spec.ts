@@ -166,4 +166,48 @@ describe('Student ABM Integration Tests & Bug Regressions', () => {
       }
     }
   });
+
+  it('SuperAdmin can persist per-month inactiveMonths and preserves prior exempt months upon reactivation', async () => {
+    const testDni = `94${Date.now().toString().slice(-6)}`;
+    const createRes = await request(app)
+      .post('/api/admin/students')
+      .set('Authorization', superAdminAuth)
+      .send({
+        firstName: 'Camila',
+        lastName: 'EstadoMensual',
+        dni: testDni,
+        shift: 'Lunes y miércoles de 8 a 10',
+        status: 'ACTIVE',
+        inactiveMonths: ['2026-11', 'invalid-month', '2026-11'],
+      });
+
+    expect(createRes.status).toBe(201);
+    expect(createRes.body.inactiveMonths).toEqual(['2026-11']);
+    const studentId = createRes.body.id;
+
+    try {
+      // Marcar temporalmente inactiva sin sobreescribir inactiveMonths -> conserva 2026-11 y suma el mes corriente
+      const pauseRes = await request(app)
+        .put(`/api/admin/students/${studentId}`)
+        .set('Authorization', superAdminAuth)
+        .send({ status: 'TEMPORARILY_INACTIVE' });
+
+      expect(pauseRes.status).toBe(200);
+      expect(pauseRes.body.inactiveMonths).toContain('2026-11');
+
+      // Reactivar -> conserva 2026-11 exento de cobro para que no se cobre Noviembre
+      const reactivateRes = await request(app)
+        .put(`/api/admin/students/${studentId}`)
+        .set('Authorization', superAdminAuth)
+        .send({ status: 'ACTIVE' });
+
+      expect(reactivateRes.status).toBe(200);
+      expect(reactivateRes.body.status).toBe('ACTIVE');
+      expect(reactivateRes.body.inactiveMonths).toContain('2026-11');
+    } finally {
+      if (studentId) {
+        await request(app).delete(`/api/admin/students/${studentId}`).set('Authorization', superAdminAuth);
+      }
+    }
+  });
 });

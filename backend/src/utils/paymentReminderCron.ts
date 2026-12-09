@@ -128,6 +128,7 @@ export async function runPaymentRemindersCron(options?: {
         lastName: true,
         plan: true,
         monthlyFee: true,
+        inactiveMonths: true,
       },
     }),
     prisma.paymentConcept.findFirst({
@@ -180,8 +181,12 @@ export async function runPaymentRemindersCron(options?: {
   const targetSubscriptions: StoredPushSubscription[] = [];
 
   for (const student of activeStudents) {
-    // Si la alumna está liberada/becada, no adeuda cuota
+    // Si la alumna está liberada/becada o marcada como inactiva temporal en este mes, no adeuda cuota
     if (student.plan === 'LIBERADO') continue;
+    const inactiveList = Array.isArray((student as any).inactiveMonths)
+      ? ((student as any).inactiveMonths as unknown[]).filter((m): m is string => typeof m === 'string')
+      : [];
+    if (inactiveList.includes(month)) continue;
 
     const expectedFee = (student.monthlyFee && student.monthlyFee > 0)
       ? student.monthlyFee

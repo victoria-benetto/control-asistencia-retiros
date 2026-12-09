@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Plus, Trash2, Edit2, ShieldAlert, UserPlus, X, Save, Search, Calendar, Users, Activity, CheckCircle2, History, Phone, Clock, DollarSign } from 'lucide-react';
 import { getStudents, createStudent, updateStudent, deleteStudent, getShifts, getStudentAttendances, deleteAttendance, getPayments } from '../../services/api';
 import { Student, AdminUser, StudentStatus, OFFICIAL_SHIFTS } from '../../types';
-import { STUDENT_PLANS, StudentPlan, WEEK_DAYS, DAY_SHIFTS, formatMoney, describeSchedule, formatShiftLabel, ENROLLMENT_FEE, ScheduleEntry } from '../../utils/plans';
+import { STUDENT_PLANS, StudentPlan, WEEK_DAYS, DAY_SHIFTS, formatMoney, describeSchedule, formatShiftLabel, normalizeInactiveMonths, ENROLLMENT_FEE, ScheduleEntry } from '../../utils/plans';
 import { ConfirmModal, ToastNotification } from '../Common/ConfirmModal';
 
 interface StudentManagementProps {
@@ -67,6 +67,8 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({ user }) =>
     { day: 'JUEVES', shift: OFFICIAL_SHIFTS[2] },
   ]);
   const [status, setStatus] = useState<StudentStatus>('ACTIVE');
+  const [inactiveMonths, setInactiveMonths] = useState<string[]>([]);
+  const [customInactiveMonth, setCustomInactiveMonth] = useState<string>('');
   const [notes, setNotes] = useState('');
   const [phone, setPhone] = useState('');
   const [authorizedPeople, setAuthorizedPeople] = useState<
@@ -114,6 +116,8 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({ user }) =>
       { day: 'JUEVES', shift: OFFICIAL_SHIFTS[2] },
     ]);
     setStatus('ACTIVE');
+    setInactiveMonths([]);
+    setCustomInactiveMonth('');
     setNotes('');
     setPhone('');
     setAuthorizedPeople([
@@ -129,6 +133,8 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({ user }) =>
     setDni(s.dni);
     setShift(s.shift);
     setStatus(s.status || 'ACTIVE');
+    setInactiveMonths(normalizeInactiveMonths(s.inactiveMonths));
+    setCustomInactiveMonth('');
     setNotes(s.notes || '');
     setPhone(s.phone || '');
 
@@ -216,20 +222,28 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({ user }) =>
 
   const openHistoryModal = async (s: Student) => {
     setHistoryStudent(s);
+    setHistoryTab('ATTENDANCE');
     setHistoryModalOpen(true);
-    if (s.attendances) {
-      setStudentAttendances(s.attendances);
-    } else {
-      setStudentAttendances([]);
-    }
+    setStudentAttendances(s.attendances || []);
+    setStudentPayments([]);
     setLoadingAttendances(true);
+    setLoadingPayments(true);
     try {
-      const records = await getStudentAttendances(s.id);
-      setStudentAttendances(records);
-    } catch (err) {
-      console.error('Error fetching student attendances:', err);
+      const [records, pays] = await Promise.all([
+        getStudentAttendances(s.id).catch((err) => {
+          console.error('Error fetching student attendances:', err);
+          return s.attendances || [];
+        }),
+        getPayments(undefined, s.id).catch((err) => {
+          console.error('Error fetching student payments:', err);
+          return [];
+        }),
+      ]);
+      setStudentAttendances(Array.isArray(records) ? records : []);
+      setStudentPayments(Array.isArray(pays) ? pays : []);
     } finally {
       setLoadingAttendances(false);
+      setLoadingPayments(false);
     }
   };
 
@@ -322,6 +336,7 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({ user }) =>
       monthlyFee: planDef.fee,
       schedule,
       status,
+      inactiveMonths,
       notes: notes.trim(),
       phone: phone.trim() || undefined,
       authorizedPeople: validPeople,
@@ -342,13 +357,51 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({ user }) =>
 
   const handleQuickStatusChange = async (studentId: string, newStatus: StudentStatus) => {
     try {
-      await updateStudent(user.dni, studentId, { status: newStatus });
+      const updated = await updateStudent(user.dni, studentId, { status: newStatus });
       setStudents((prev) =>
-        prev.map((s) => (s.id === studentId ? { ...s, status: newStatus } : s))
+        prev.map((s) =>
+          s.id === studentId
+            ? {
+                ...s,
+                status: newStatus,
+                inactiveMonths: Array.isArray(updated?.inactiveMonths)
+                  ? updated.inactiveMonths
+                  : s.inactiveMonths,
+              }
+            : s
+        )
       );
     } catch (err: any) {
       setToast({ message: err.message || 'Error al cambiar estado de la alumna.', type: 'error' });
     }
+  };
+
+  const quickMonthOptions = (() => {
+    const opts: string[] = [];
+    const base = new Date();
+    // Incluir desde Noviembre 2026 (inicio de control de cuotas) hasta 4 meses hacia adelante
+    const startYear = 2026;
+    const startMonth = 11;
+    const endDate = new Date(base.getFullYear(), base.getMonth() + 4, 1);
+    let y = startYear;
+    let m = startMonth;
+    while (y < endDate.getFullYear() || (y === endDate.getFullYear() && m <= endDate.getMonth() + 1)) {
+      opts.push(`${y}-${String(m).padStart(2, '0')}`);
+      m += 1;
+      if (m > 12) {
+        m = 1;
+        y += 1;
+      }
+    }
+    return Array.from(new Set([...opts, ...inactiveMonths])).sort();
+  })();
+
+  const toggleInactiveMonth = (monthKey: string) => {
+    setInactiveMonths((prev) =>
+      prev.includes(monthKey)
+        ? prev.filter((m) => m !== monthKey)
+        : [...prev, monthKey].sort()
+    );
   };
 
   const handleDelete = (id: string, name: string) => {
@@ -620,6 +673,12 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({ user }) =>
                           ? 'Inactiva temporal'
                           : 'Activa'}
                       </span>
+
+                      {normalizeInactiveMonths(s.inactiveMonths).length > 0 && (
+                        <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-50 text-amber-900 border border-amber-200">
+                          Sin cobro: {normalizeInactiveMonths(s.inactiveMonths).map((m) => getSelectedMonthName(m)).join(', ')}
+                        </span>
+                      )}
                     </div>
 
                     {/* Cronograma de días y turnos específicos */}
@@ -741,7 +800,7 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({ user }) =>
               </div>
               <div>
                 <h3 className="text-lg font-black text-slate-900 leading-tight">
-                  Historial de Asistencias
+                  Historial de Asistencias y Pagos
                 </h3>
                 <p className="text-xs text-slate-500 font-bold">
                   {historyStudent.firstName} {historyStudent.lastName} (DNI: {historyStudent.dni})
@@ -927,8 +986,8 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({ user }) =>
                               <span className="text-xs font-black text-slate-800">
                                 {pay.concept || 'Cuota Mensual'}
                               </span>
-                              <span className="text-[11px] font-semibold text-slate-400">
-                                ({pay.month})
+                              <span className="text-[11px] font-semibold text-purple-700 bg-purple-50 px-1.5 py-0.5 rounded-md">
+                                {getSelectedMonthName(pay.month)}
                               </span>
                             </div>
 
@@ -1206,6 +1265,63 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({ user }) =>
                 <p className="text-[11px] text-slate-500 font-medium mt-1">
                   * Las alumnas inactivas o inactivas temporales no figurarán en la lista para tomar asistencia de los turnos.
                 </p>
+              </div>
+
+              {/* Estado por mes: Meses sin cursada / Inactiva temporal (sin cobro de cuota) */}
+              <div className="bg-amber-50/70 p-4 rounded-3xl border border-amber-200 space-y-2.5">
+                <div>
+                  <label className="block text-xs font-black text-amber-950 uppercase tracking-wider">
+                    Estado por mes (Meses sin cobro / Inactiva temporal)
+                  </label>
+                  <p className="text-[11px] text-amber-900/90 font-medium mt-0.5">
+                    Marcá los meses en los que la alumna <strong>no vino</strong> (ej. inactiva temporal en Noviembre y retoma en Diciembre). Esos meses <strong>no se cobrarán ni figurarán como deuda</strong>.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {quickMonthOptions.map((mKey) => {
+                    const isExempt = inactiveMonths.includes(mKey);
+                    return (
+                      <button
+                        key={mKey}
+                        type="button"
+                        onClick={() => toggleInactiveMonth(mKey)}
+                        className={`px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold border transition-all cursor-pointer ${
+                          isExempt
+                            ? 'bg-amber-600 text-white border-amber-600 shadow-2xs'
+                            : 'bg-white text-slate-700 border-amber-200 hover:bg-amber-100/70'
+                        }`}
+                      >
+                        {isExempt ? `🚫 ${getSelectedMonthName(mKey)} (Sin cobro)` : getSelectedMonthName(mKey)}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center gap-2 pt-1">
+                  <input
+                    type="month"
+                    aria-label="Agregar otro mes sin cobro"
+                    value={customInactiveMonth}
+                    onChange={(e) => setCustomInactiveMonth(e.target.value)}
+                    className="px-3 py-1.5 rounded-xl bg-white border border-amber-200 text-xs font-bold text-slate-700"
+                  />
+                  <button
+                    type="button"
+                    disabled={!customInactiveMonth}
+                    onClick={() => {
+                      if (customInactiveMonth) {
+                        setInactiveMonths((prev) =>
+                          prev.includes(customInactiveMonth) ? prev : [...prev, customInactiveMonth].sort()
+                        );
+                        setCustomInactiveMonth('');
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-40 text-white text-xs font-black transition-all"
+                  >
+                    + Agregar mes
+                  </button>
+                </div>
               </div>
 
               <div>

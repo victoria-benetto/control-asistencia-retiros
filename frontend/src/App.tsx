@@ -27,6 +27,7 @@ export function App() {
   const [activeTab, setActiveTab] = useState<string>('attendance');
   const [selectedShift, setSelectedShift] = useState<string>(() => getDefaultShiftForDate());
   const [selectedPaymentStudentId, setSelectedPaymentStudentId] = useState<string | undefined>(undefined);
+  const [selectedPaymentMonth, setSelectedPaymentMonth] = useState<string | undefined>(undefined);
   const [pendingRecoveryAttendanceId, setPendingRecoveryAttendanceId] = useState<string | null>(null);
   const [pendingRecoveryPickup, setPendingRecoveryPickup] = useState<{
     date?: string;
@@ -183,8 +184,9 @@ export function App() {
           {activeTab === 'payments' && isSuperAdmin && (
             <PaymentControlView
               user={currentUser}
-              onNavigateToRegisterPayment={(studentId) => {
+              onNavigateToRegisterPayment={(studentId, month) => {
                 setSelectedPaymentStudentId(studentId);
+                setSelectedPaymentMonth(month);
                 handleSelectAdminTab('register-payment');
               }}
             />
@@ -194,6 +196,7 @@ export function App() {
             <RegisterPaymentView
               user={currentUser}
               preselectedStudentId={selectedPaymentStudentId}
+              preselectedMonth={selectedPaymentMonth}
               onBack={() => handleSelectAdminTab('payments')}
             />
           )}
