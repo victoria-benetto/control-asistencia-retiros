@@ -1,8 +1,13 @@
-import { describe, it, expect, afterAll } from 'vitest';
+import { describe, it, expect, afterAll, vi } from 'vitest';
 import request from 'supertest';
 import app from '../index';
 import { prisma } from '../utils/prisma';
-import { normalizeVapidSubject } from '../utils/webPush';
+import * as webPushUtils from '../utils/webPush';
+import {
+  normalizeVapidSubject,
+  buildMakeupRequestAdminPushPayload,
+  buildMakeupCancelAdminPushPayload,
+} from '../utils/webPush';
 import { signAuthToken } from '../utils/auth';
 
 const superAdminAuth = `Bearer ${signAuthToken({
@@ -216,6 +221,203 @@ describe('Web Push Notifications API Tests', () => {
     it('POST /api/notifications/test-push requires SuperAdmin authentication', async () => {
       const res = await request(app).post('/api/notifications/test-push').send({ dni: '58282301' });
       expect(res.status).toBe(401);
+    });
+  });
+
+  describe('SuperAdmin Makeup Class Push Alerts (Solo Victoria)', () => {
+    const adminEndpoint = 'https://fcm.googleapis.com/fcm/send/superadmin-test-' + Date.now();
+
+    afterAll(async () => {
+      try {
+        await prisma.adminPushSubscription.deleteMany({
+          where: { endpoint: adminEndpoint },
+        });
+      } catch {
+        // ignore
+      }
+    });
+
+    it('builds clear makeup booking and cancellation payloads with student name, date and shift hs.', () => {
+      const bookingPayload = buildMakeupRequestAdminPushPayload({
+        recordId: 'rec-123',
+        studentFirstName: 'Sofía',
+        studentLastName: 'Pérez',
+        date: '2026-12-10',
+        shift: 'Martes y Jueves de 16 a 18',
+      });
+      expect(bookingPayload.title).toContain('Nuevo recuperatorio');
+      expect(bookingPayload.body).toContain('Sofía Pérez');
+      expect(bookingPayload.body).toContain('10/12');
+      expect(bookingPayload.body).toContain('Martes y Jueves de 16 a 18 hs.');
+      expect(bookingPayload.body).not.toContain('hs..');
+      expect(bookingPayload.tag).toBe('vulpiare-makeup-rec-123');
+
+      const cancelPayload = buildMakeupCancelAdminPushPayload({
+        recordId: 'rec-123',
+        studentFirstName: 'Sofía',
+        studentLastName: 'Pérez',
+        date: '2026-12-10',
+        shift: 'Martes y Jueves de 16 a 18',
+      });
+      expect(cancelPayload.title).toContain('Recuperatorio cancelado');
+      expect(cancelPayload.body).toContain('Sofía Pérez');
+      expect(cancelPayload.body).toContain('10/12');
+      expect(cancelPayload.body).toContain('Martes y Jueves de 16 a 18 hs.');
+      expect(cancelPayload.tag).toBe('vulpiare-makeup-cancel-rec-123');
+    });
+
+    it('allows SUPER_ADMIN to subscribe and unsubscribe device, and blocks regular ADMIN/PARENT', async () => {
+      const superAdmin = await prisma.adminUser.findFirst({ where: { role: 'SUPER_ADMIN' } });
+      expect(superAdmin).toBeDefined();
+
+      const realSuperAdminAuth = `Bearer ${signAuthToken({
+        sub: superAdmin!.id,
+        role: 'SUPER_ADMIN',
+        dni: superAdmin!.dni,
+        fullName: superAdmin!.fullName,
+      })}`;
+
+      const regularAdminAuth = `Bearer ${signAuthToken({
+        sub: 'regular-teacher-id',
+        role: 'ADMIN',
+        dni: '90000099',
+        fullName: 'Profe Común',
+      })}`;
+
+      // Profe regular no puede suscribirse a alertas exclusivas de Super Admin
+      const forbiddenRes = await request(app)
+        .post('/api/notifications/admin/subscribe')
+        .set('Authorization', regularAdminAuth)
+        .send({
+          subscription: {
+            endpoint: adminEndpoint,
+            keys: { p256dh: 'abc', auth: '123' },
+          },
+        });
+      expect(forbiddenRes.status).toBe(403);
+
+      // Super Admin sí puede suscribirse y actualizar
+      const subRes = await request(app)
+        .post('/api/notifications/admin/subscribe')
+        .set('Authorization', realSuperAdminAuth)
+        .send({
+          subscription: {
+            endpoint: adminEndpoint,
+            keys: {
+              p256dh: 'BNcRdreALRFXTkOOUHK18WK25ypqS9DaYtsqtxQVryZRe4TyurPeUVZ0qtEZbGoSZigWChGFrY96Va0rSdkAZuA=',
+              auth: 'SUPER_ADMIN_AUTH==',
+            },
+          },
+          userAgent: 'Vitest SuperAdmin Android PWA',
+        });
+      expect(subRes.status).toBe(200);
+      expect(subRes.body.success).toBe(true);
+
+      const stored = await prisma.adminPushSubscription.findUnique({
+        where: { endpoint: adminEndpoint },
+      });
+      expect(stored).toBeDefined();
+      expect(stored?.adminId).toBe(superAdmin!.id);
+
+      const statusRes = await request(app).get('/api/notifications/status');
+      expect(statusRes.status).toBe(200);
+      expect(typeof statusRes.body.totalAdminSubscriptions).toBe('number');
+      expect(statusRes.body.totalAdminSubscriptions).toBeGreaterThanOrEqual(1);
+
+      // Desuscribir limpiamente
+      const unsubRes = await request(app)
+        .post('/api/notifications/admin/unsubscribe')
+        .set('Authorization', realSuperAdminAuth)
+        .send({ endpoint: adminEndpoint });
+      expect(unsubRes.status).toBe(200);
+      expect(unsubRes.body.success).toBe(true);
+
+      const deleted = await prisma.adminPushSubscription.findUnique({
+        where: { endpoint: adminEndpoint },
+      });
+      expect(deleted).toBeNull();
+    });
+
+    it('triggers sendPushToSuperAdmins when a student books and cancels a makeup class', async () => {
+      const spy = vi.spyOn(webPushUtils, 'sendPushToSuperAdmins').mockResolvedValue({
+        total: 1,
+        sent: 1,
+        failed: 0,
+        pruned: 0,
+      });
+
+      const testDni = `98${Date.now().toString().slice(-6)}`;
+      const student = await prisma.student.create({
+        data: {
+          firstName: 'Lucía',
+          lastName: 'RecuperoTest',
+          dni: testDni,
+          shift: 'Lunes y miércoles de 8 a 10',
+          status: 'ACTIVE',
+        },
+      });
+
+      const today = new Date();
+      const yesterday = new Date(today.getTime() - 24 * 60 * 60 * 1000);
+      const absenceDate = yesterday.toISOString().split('T')[0];
+      const makeupDate = '2099-05-14'; // Jueves lejano en el futuro
+      const makeupShift = 'Martes y Jueves de 16 a 18';
+
+      const parentToken = `Bearer ${signAuthToken({
+        sub: student.id,
+        role: 'PARENT',
+        dni: student.dni,
+        studentId: student.id,
+      })}`;
+
+      try {
+        await prisma.attendanceRecord.create({
+          data: {
+            studentId: student.id,
+            date: absenceDate,
+            shift: student.shift,
+            status: 'ABSENT',
+            isMakeup: false,
+          },
+        });
+
+        // 1. Alumna agenda recuperatorio -> dispara notificación solo a Super Admin
+        const bookRes = await request(app)
+          .post('/api/attendance/makeup-request')
+          .set('Authorization', parentToken)
+          .send({
+            studentId: student.id,
+            date: makeupDate,
+            shift: makeupShift,
+          });
+        expect(bookRes.status).toBe(201);
+        expect(spy).toHaveBeenCalledTimes(1);
+        expect(spy).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            title: expect.stringContaining('Nuevo recuperatorio'),
+            body: expect.stringContaining('Lucía RecuperoTest'),
+          })
+        );
+        expect(spy.mock.calls[0][0].body).toContain('Martes y Jueves de 16 a 18 hs.');
+
+        // 2. Alumna cancela el recuperatorio -> dispara notificación de cancelación solo a Super Admin
+        const cancelRes = await request(app)
+          .delete(`/api/attendance/makeup-request/${bookRes.body.id}`)
+          .set('Authorization', parentToken);
+        expect(cancelRes.status).toBe(200);
+        expect(spy).toHaveBeenCalledTimes(2);
+        expect(spy).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            title: expect.stringContaining('Recuperatorio cancelado'),
+            body: expect.stringContaining('Lucía RecuperoTest'),
+          })
+        );
+        expect(spy.mock.calls[1][0].body).toContain('Martes y Jueves de 16 a 18 hs.');
+      } finally {
+        spy.mockRestore();
+        await prisma.attendanceRecord.deleteMany({ where: { studentId: student.id } });
+        await prisma.student.delete({ where: { id: student.id } }).catch(() => {});
+      }
     });
   });
 });

@@ -5,6 +5,11 @@ import { OFFICIAL_SHIFTS } from './student.routes';
 import { studentAttendsShift, isMakeupDisabledShift, isStudentMakeupDisabled, getMakeupWindowStartDate, MAKEUP_WINDOW_DAYS } from '../utils/plans';
 import { isPickupEnabledForShift } from '../utils/classCancellations';
 import {
+  sendPushToSuperAdmins,
+  buildMakeupRequestAdminPushPayload,
+  buildMakeupCancelAdminPushPayload,
+} from '../utils/webPush';
+import {
   AuthenticatedRequest,
   requireAuth,
   requireAdminOrSuperAdmin,
@@ -532,6 +537,21 @@ router.post('/makeup-request', requireAuth, async (req: AuthenticatedRequest, re
       },
     });
 
+    // Notificar exclusivamente a Super Admin (Victoria) sobre el nuevo recuperatorio agendado
+    try {
+      await sendPushToSuperAdmins(
+        buildMakeupRequestAdminPushPayload({
+          recordId: record.id,
+          studentFirstName: student.firstName,
+          studentLastName: student.lastName,
+          date: targetDate,
+          shift: targetShift,
+        })
+      );
+    } catch (pushErr) {
+      console.warn('⚠️ No se pudo notificar a Super Admin sobre nuevo recuperatorio:', pushErr);
+    }
+
     return res.status(201).json(record);
   } catch (error) {
     console.error('Error al registrar solicitud de recuperación:', error);
@@ -549,7 +569,10 @@ router.post('/makeup-request', requireAuth, async (req: AuthenticatedRequest, re
 router.delete('/makeup-request/:id', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   const { id } = req.params;
   try {
-    const record = await prisma.attendanceRecord.findUnique({ where: { id } });
+    const record = await prisma.attendanceRecord.findUnique({
+      where: { id },
+      include: { student: { select: { firstName: true, lastName: true } } },
+    });
     if (!record) {
       return res.json({ success: true, message: 'La clase de recuperación ya fue cancelada.' });
     }
@@ -560,6 +583,24 @@ router.delete('/makeup-request/:id', requireAuth, async (req: AuthenticatedReque
       return res.status(400).json({ error: 'Solo se pueden cancelar recuperatorios que estén pendientes de asistencia.' });
     }
     await prisma.attendanceRecord.delete({ where: { id } });
+
+    // Notificar exclusivamente a Super Admin (Victoria) sobre la cancelación del recuperatorio
+    if (record.student) {
+      try {
+        await sendPushToSuperAdmins(
+          buildMakeupCancelAdminPushPayload({
+            recordId: record.id,
+            studentFirstName: record.student.firstName,
+            studentLastName: record.student.lastName,
+            date: record.date,
+            shift: record.makeupShift || record.shift,
+          })
+        );
+      } catch (pushErr) {
+        console.warn('⚠️ No se pudo notificar a Super Admin sobre cancelación de recuperatorio:', pushErr);
+      }
+    }
+
     return res.json({ success: true, message: 'Clase de recuperación cancelada exitosamente.' });
   } catch (error) {
     console.error('Error al cancelar recuperatorio:', error);

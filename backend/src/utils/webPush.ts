@@ -1,4 +1,6 @@
 import { prisma } from './prisma';
+import { formatShiftLabel } from './plans';
+import { formatDateShortAR } from './classCancellations';
 
 let isVapidConfigured = false;
 let webpushModule: any = null;
@@ -125,7 +127,8 @@ export interface PushSendResult {
  */
 export async function sendPushToSubscriptions(
   subscriptions: StoredPushSubscription[],
-  payload: PushPayload
+  payload: PushPayload,
+  options?: { deleteSubscription?: (id: string) => Promise<unknown> }
 ): Promise<PushSendResult> {
   const wp = getWebPush();
   if (!wp || !configureVapid()) {
@@ -179,9 +182,13 @@ export async function sendPushToSubscriptions(
         if (statusCode === 410 || statusCode === 404 || statusCode === 401 || statusCode === 403) {
           // Suscripción caducada, no autorizada o desfasada de clave VAPID: limpiar de la base de datos
           try {
-            await prisma.pushSubscription.delete({
-              where: { id: sub.id },
-            });
+            if (options?.deleteSubscription) {
+              await options.deleteSubscription(sub.id);
+            } else {
+              await prisma.pushSubscription.delete({
+                where: { id: sub.id },
+              });
+            }
             pruned++;
           } catch (delErr) {
             console.warn('No se pudo eliminar suscripción expirada:', delErr);
@@ -216,4 +223,79 @@ export async function sendPushToStudent(studentId: string, payload: PushPayload)
   }
 
   return sendPushToSubscriptions(subscriptions, payload);
+}
+
+/**
+ * Envía una notificación Web Push exclusivamente a los dispositivos de Super Admin (Victoria).
+ */
+export async function sendPushToSuperAdmins(payload: PushPayload): Promise<PushSendResult> {
+  const subscriptions = await prisma.adminPushSubscription.findMany({
+    where: {
+      admin: { role: 'SUPER_ADMIN' },
+    },
+    select: { id: true, endpoint: true, p256dh: true, auth: true },
+  });
+
+  if (!subscriptions || subscriptions.length === 0) {
+    return { total: 0, sent: 0, failed: 0, pruned: 0 };
+  }
+
+  return sendPushToSubscriptions(subscriptions, payload, {
+    deleteSubscription: (id) =>
+      prisma.adminPushSubscription.delete({
+        where: { id },
+      }),
+  });
+}
+
+export function buildMakeupRequestAdminPushPayload(params: {
+  recordId: string;
+  studentFirstName: string;
+  studentLastName: string;
+  date: string;
+  shift: string;
+}): PushPayload {
+  const fullName = `${params.studentFirstName} ${params.studentLastName}`.trim();
+  const dateLabel = formatDateShortAR(params.date);
+  const shiftFormatted = formatShiftLabel(params.shift);
+  const shiftSentence = shiftFormatted.endsWith('.') ? shiftFormatted : `${shiftFormatted}.`;
+
+  return {
+    title: '📅 Nuevo recuperatorio agendado',
+    body: `${fullName} se agendó para recuperar el ${dateLabel} en el turno ${shiftSentence}`,
+    url: '/',
+    tag: `vulpiare-makeup-${params.recordId}`,
+    data: {
+      type: 'MAKEUP_REQUESTED',
+      recordId: params.recordId,
+      date: params.date,
+      shift: params.shift,
+    },
+  };
+}
+
+export function buildMakeupCancelAdminPushPayload(params: {
+  recordId: string;
+  studentFirstName: string;
+  studentLastName: string;
+  date: string;
+  shift: string;
+}): PushPayload {
+  const fullName = `${params.studentFirstName} ${params.studentLastName}`.trim();
+  const dateLabel = formatDateShortAR(params.date);
+  const shiftFormatted = formatShiftLabel(params.shift);
+  const shiftSentence = shiftFormatted.endsWith('.') ? shiftFormatted : `${shiftFormatted}.`;
+
+  return {
+    title: '❌ Recuperatorio cancelado',
+    body: `${fullName} canceló su recuperación del ${dateLabel} en el turno ${shiftSentence}`,
+    url: '/',
+    tag: `vulpiare-makeup-cancel-${params.recordId}`,
+    data: {
+      type: 'MAKEUP_CANCELLED',
+      recordId: params.recordId,
+      date: params.date,
+      shift: params.shift,
+    },
+  };
 }

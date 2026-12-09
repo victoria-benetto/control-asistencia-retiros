@@ -23,11 +23,13 @@ router.get('/status', async (_req: Request, res: Response) => {
   try {
     const pushStatus = getWebPushStatus();
     const totalSubscriptions = await prisma.pushSubscription.count().catch(() => 0);
+    const totalAdminSubscriptions = await prisma.adminPushSubscription.count().catch(() => 0);
     const argDate = getArgentinaDate();
 
     return res.json({
       ...pushStatus,
       totalSubscriptions,
+      totalAdminSubscriptions,
       argentinaDate: argDate,
     });
   } catch (err: any) {
@@ -203,6 +205,107 @@ router.post('/unsubscribe', requireAuth, async (req: AuthenticatedRequest, res: 
     console.error('Error al eliminar suscripción Web Push:', err);
     return res.status(500).json({
       error: 'Error interno al eliminar la suscripción',
+      details: err?.message || String(err),
+    });
+  }
+});
+
+/**
+ * @swagger
+ * /api/notifications/admin/subscribe:
+ *   post:
+ *     summary: Registra o actualiza la suscripción Web Push de un dispositivo de Super Admin (Solo Victoria)
+ *     tags: [Notifications]
+ */
+router.post('/admin/subscribe', requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { subscription, userAgent } = req.body || {};
+    const adminId = req.auth?.sub;
+
+    if (!adminId) {
+      return res.status(401).json({ error: 'Sesión de Super Administradora inválida' });
+    }
+
+    if (!subscription || !subscription.endpoint || !subscription.keys || !subscription.keys.p256dh || !subscription.keys.auth) {
+      return res.status(400).json({ error: 'Objeto de suscripción Web Push inválido o incompleto' });
+    }
+
+    const admin = await prisma.adminUser.findUnique({
+      where: { id: adminId },
+      select: { id: true, role: true },
+    });
+
+    if (!admin || admin.role !== 'SUPER_ADMIN') {
+      return res.status(403).json({ error: 'Acceso denegado. Solamente Super Admin puede suscribirse a estas alertas.' });
+    }
+
+    const endpoint = String(subscription.endpoint);
+    const p256dh = String(subscription.keys.p256dh);
+    const auth = String(subscription.keys.auth);
+
+    const saved = await prisma.adminPushSubscription.upsert({
+      where: { endpoint },
+      update: {
+        adminId: admin.id,
+        p256dh,
+        auth,
+        userAgent: userAgent || null,
+        updatedAt: new Date(),
+      },
+      create: {
+        adminId: admin.id,
+        endpoint,
+        p256dh,
+        auth,
+        userAgent: userAgent || null,
+      },
+    });
+
+    return res.json({
+      success: true,
+      message: 'Suscripción Web Push de Super Admin registrada con éxito',
+      id: saved.id,
+    });
+  } catch (err: any) {
+    console.error('Error al registrar suscripción Web Push de Super Admin:', err);
+    return res.status(500).json({
+      error: 'Error interno al registrar la suscripción de Super Admin',
+      details: err?.message || String(err),
+    });
+  }
+});
+
+/**
+ * @swagger
+ * /api/notifications/admin/unsubscribe:
+ *   post:
+ *     summary: Elimina una suscripción Web Push de Super Admin por su endpoint
+ *     tags: [Notifications]
+ */
+router.post('/admin/unsubscribe', requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { endpoint } = req.body || {};
+    const adminId = req.auth?.sub;
+
+    if (!endpoint || typeof endpoint !== 'string') {
+      return res.status(400).json({ error: 'endpoint es obligatorio' });
+    }
+
+    await prisma.adminPushSubscription.deleteMany({
+      where: {
+        endpoint,
+        ...(adminId ? { adminId } : {}),
+      },
+    });
+
+    return res.json({
+      success: true,
+      message: 'Suscripción Web Push de Super Admin eliminada con éxito',
+    });
+  } catch (err: any) {
+    console.error('Error al eliminar suscripción Web Push de Super Admin:', err);
+    return res.status(500).json({
+      error: 'Error interno al eliminar la suscripción de Super Admin',
       details: err?.message || String(err),
     });
   }

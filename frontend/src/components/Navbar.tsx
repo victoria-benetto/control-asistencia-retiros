@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Calendar,
   CheckSquare,
@@ -14,8 +14,15 @@ import {
   Tag,
   BarChart3,
   DollarSign,
+  Bell,
+  BellRing,
+  BellOff,
 } from 'lucide-react';
 import { AdminUser } from '../types';
+import {
+  subscribeSuperAdminToPush,
+  requestSuperAdminNotificationPermission,
+} from '../utils/paymentNotifications';
 
 interface NavbarProps {
   user: AdminUser;
@@ -35,6 +42,49 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   // Estado para el modal selector de "Gestiones" (Alumnas / Profesores / ABM Pagos)
   const [gestionesModalOpen, setGestionesModalOpen] = useState(false);
+
+  // Estado de notificaciones Push exclusivas de Super Admin (alertas de recuperatorios)
+  const [adminPushPermission, setAdminPushPermission] = useState<string>(() => {
+    if (typeof window !== 'undefined' && 'Notification' in window) {
+      return Notification.permission;
+    }
+    return 'unsupported';
+  });
+  const [adminPushFeedback, setAdminPushFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isSuperAdmin) return;
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    setAdminPushPermission(Notification.permission);
+    if (Notification.permission === 'granted') {
+      subscribeSuperAdminToPush().catch(() => {});
+    }
+  }, [isSuperAdmin, user.id]);
+
+  const handleToggleAdminPush = async () => {
+    if (!isSuperAdmin) return;
+    if (adminPushPermission === 'denied') {
+      setAdminPushFeedback('Habilitá notificaciones en la configuración del navegador');
+      setTimeout(() => setAdminPushFeedback(null), 4000);
+      return;
+    }
+    if (adminPushPermission === 'granted') {
+      const ok = await subscribeSuperAdminToPush();
+      setAdminPushFeedback(
+        ok ? 'Alertas de recuperatorios activas en este dispositivo' : 'No se pudo sincronizar este dispositivo'
+      );
+      setTimeout(() => setAdminPushFeedback(null), 3500);
+      return;
+    }
+    const perm = await requestSuperAdminNotificationPermission();
+    setAdminPushPermission(perm);
+    if (perm === 'granted') {
+      setAdminPushFeedback('¡Alertas de recuperatorios activadas!');
+    } else if (perm === 'denied') {
+      setAdminPushFeedback('Notificaciones bloqueadas en el navegador');
+    }
+    setTimeout(() => setAdminPushFeedback(null), 3500);
+  };
 
   // Formato de fecha actual en español automático
   const todayFormatted = new Date().toLocaleDateString('es-AR', {
@@ -81,7 +131,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             </div>
 
             {/* Perfil & Botón Cerrar Sesión */}
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2 sm:gap-3 relative">
               <div className="text-right hidden sm:block">
                 <p className="text-xs font-black text-slate-900 leading-tight">{user.fullName}</p>
                 <span
@@ -92,6 +142,52 @@ export const Navbar: React.FC<NavbarProps> = ({
                   {isSuperAdmin ? 'Super Admin' : 'Profe'}
                 </span>
               </div>
+
+              {/* Botón de alertas Push de recuperatorios (Exclusivo Super Admin) */}
+              {isSuperAdmin && adminPushPermission !== 'unsupported' && (
+                <button
+                  type="button"
+                  onClick={handleToggleAdminPush}
+                  aria-label={
+                    adminPushPermission === 'granted'
+                      ? 'Alertas de recuperatorios activas'
+                      : adminPushPermission === 'denied'
+                      ? 'Notificaciones bloqueadas'
+                      : 'Activar alertas de recuperatorios'
+                  }
+                  title={
+                    adminPushPermission === 'granted'
+                      ? 'Alertas de recuperatorios activas (tocá para resincronizar)'
+                      : adminPushPermission === 'denied'
+                      ? 'Notificaciones bloqueadas en el navegador'
+                      : 'Activar alertas de recuperatorios en este dispositivo'
+                  }
+                  className={`relative p-2.5 min-h-[40px] min-w-[40px] rounded-full transition-colors active:scale-95 flex items-center justify-center shrink-0 cursor-pointer ${
+                    adminPushPermission === 'granted'
+                      ? 'bg-purple-100 text-purple-700 hover:bg-purple-200'
+                      : adminPushPermission === 'denied'
+                      ? 'bg-slate-100 text-slate-400 hover:bg-slate-200'
+                      : 'bg-amber-100 text-amber-800 hover:bg-amber-200'
+                  }`}
+                >
+                  {adminPushPermission === 'granted' ? (
+                    <BellRing className="w-4 h-4" />
+                  ) : adminPushPermission === 'denied' ? (
+                    <BellOff className="w-4 h-4" />
+                  ) : (
+                    <>
+                      <Bell className="w-4 h-4" />
+                      <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-amber-600 animate-pulse" />
+                    </>
+                  )}
+                </button>
+              )}
+
+              {adminPushFeedback && (
+                <div className="absolute right-0 top-12 z-50 bg-slate-900 text-white text-[11px] font-bold px-3 py-2 rounded-xl shadow-lg whitespace-nowrap">
+                  {adminPushFeedback}
+                </div>
+              )}
 
               <button
                 type="button"

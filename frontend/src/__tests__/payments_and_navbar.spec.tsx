@@ -79,6 +79,47 @@ describe('Navbar Gestiones & Pagos Integration Tests', () => {
     fireEvent.click(screen.getByText(/Reportes de Ingresos y Balance/i));
     expect(setActiveTab).toHaveBeenCalledWith('reports');
   });
+
+  it('shows makeup-class push notification bell ONLY for SUPER_ADMIN and hides it for regular ADMIN', () => {
+    const originalNotification = (globalThis as any).Notification;
+    (globalThis as any).Notification = Object.assign(vi.fn(), {
+      permission: 'default',
+      requestPermission: vi.fn().mockResolvedValue('granted'),
+    });
+
+    try {
+      const { unmount } = render(
+        <Navbar
+          user={superAdminUser}
+          activeTab="attendance"
+          setActiveTab={vi.fn()}
+          onLogout={vi.fn()}
+        />
+      );
+      expect(screen.getByRole('button', { name: /Activar alertas de recuperatorios/i })).toBeInTheDocument();
+      unmount();
+
+      const regularTeacher: AdminUser = {
+        id: 'admin-2',
+        dni: '90000002',
+        fullName: 'Profe Regular',
+        role: 'ADMIN',
+        permissions: { canAttendance: true, canPickups: true, canHistory: true },
+      };
+
+      render(
+        <Navbar
+          user={regularTeacher}
+          activeTab="attendance"
+          setActiveTab={vi.fn()}
+          onLogout={vi.fn()}
+        />
+      );
+      expect(screen.queryByRole('button', { name: /alertas de recuperatorios/i })).not.toBeInTheDocument();
+    } finally {
+      (globalThis as any).Notification = originalNotification;
+    }
+  });
 });
 
 describe('PaymentControlView Component Integration Tests', () => {

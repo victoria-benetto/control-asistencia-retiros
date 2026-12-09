@@ -1,4 +1,8 @@
-import { getVapidPublicKey, subscribeToPushNotifications } from '../services/api';
+import {
+  getVapidPublicKey,
+  subscribeToPushNotifications,
+  subscribeSuperAdminToPushNotifications,
+} from '../services/api';
 
 export interface PaymentReminderInfo {
   day: number;
@@ -94,70 +98,75 @@ export function urlBase64ToUint8Array(base64String: string): Uint8Array {
   return outputArray;
 }
 
-/**
- * Suscribe al dispositivo de la alumna al servicio de Web Push en segundo plano
- * y sincroniza la credencial con el backend.
- */
-export async function subscribeStudentToPush(studentId: string): Promise<boolean> {
+async function getOrCreateBrowserPushSubscription(): Promise<PushSubscription | null> {
   if (
     typeof window === 'undefined' ||
     !('serviceWorker' in navigator) ||
     !('PushManager' in window)
   ) {
-    return false;
+    return null;
   }
 
   if (Notification.permission !== 'granted') {
-    return false;
+    return null;
   }
 
-  try {
-    const registration = await navigator.serviceWorker.ready;
-    let subscription = await registration.pushManager.getSubscription();
+  const registration = await navigator.serviceWorker.ready;
+  let subscription = await registration.pushManager.getSubscription();
 
-    const publicKey = await getVapidPublicKey().catch(() => null);
-    if (!publicKey) return false;
+  const publicKey = await getVapidPublicKey().catch(() => null);
+  if (!publicKey) return null;
 
-    const applicationServerKey = urlBase64ToUint8Array(publicKey);
+  const applicationServerKey = urlBase64ToUint8Array(publicKey);
 
-    // Si ya existe una suscripción, verificar si coincide con la clave VAPID pública actual del servidor
-    if (subscription) {
-      let isMismatch = false;
-      try {
-        if (subscription.options && subscription.options.applicationServerKey) {
-          const currentKeyBytes = new Uint8Array(subscription.options.applicationServerKey);
-          if (currentKeyBytes.length !== applicationServerKey.length) {
-            isMismatch = true;
-          } else {
-            for (let i = 0; i < currentKeyBytes.length; i++) {
-              if (currentKeyBytes[i] !== applicationServerKey[i]) {
-                isMismatch = true;
-                break;
-              }
+  // Si ya existe una suscripción, verificar si coincide con la clave VAPID pública actual del servidor
+  if (subscription) {
+    let isMismatch = false;
+    try {
+      if (subscription.options && subscription.options.applicationServerKey) {
+        const currentKeyBytes = new Uint8Array(subscription.options.applicationServerKey);
+        if (currentKeyBytes.length !== applicationServerKey.length) {
+          isMismatch = true;
+        } else {
+          for (let i = 0; i < currentKeyBytes.length; i++) {
+            if (currentKeyBytes[i] !== applicationServerKey[i]) {
+              isMismatch = true;
+              break;
             }
           }
         }
-      } catch (keyErr) {
-        isMismatch = true;
       }
-
-      if (isMismatch) {
-        try {
-          await subscription.unsubscribe();
-        } catch (unsubErr) {
-          console.warn('Error al desuscribir suscripción anterior:', unsubErr);
-        }
-        subscription = null;
-      }
+    } catch {
+      isMismatch = true;
     }
 
-    if (!subscription) {
-      subscription = await registration.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: applicationServerKey as unknown as BufferSource,
-      });
+    if (isMismatch) {
+      try {
+        await subscription.unsubscribe();
+      } catch (unsubErr) {
+        console.warn('Error al desuscribir suscripción anterior:', unsubErr);
+      }
+      subscription = null;
     }
+  }
 
+  if (!subscription) {
+    subscription = await registration.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: applicationServerKey as unknown as BufferSource,
+    });
+  }
+
+  return subscription;
+}
+
+/**
+ * Suscribe al dispositivo de la alumna al servicio de Web Push en segundo plano
+ * y sincroniza la credencial con el backend.
+ */
+export async function subscribeStudentToPush(studentId: string): Promise<boolean> {
+  try {
+    const subscription = await getOrCreateBrowserPushSubscription();
     if (subscription) {
       await subscribeToPushNotifications(studentId, subscription).catch((e) => {
         console.warn('Advertencia al registrar suscripción Push en backend:', e);
@@ -168,6 +177,45 @@ export async function subscribeStudentToPush(studentId: string): Promise<boolean
   } catch (err) {
     console.warn('⚠️ No se pudo completar la suscripción Web Push en segundo plano:', err);
     return false;
+  }
+}
+
+/**
+ * Suscribe exclusivamente el dispositivo de Super Admin (Victoria) para recibir
+ * alertas de recuperatorios agendados o cancelados.
+ */
+export async function subscribeSuperAdminToPush(): Promise<boolean> {
+  try {
+    const subscription = await getOrCreateBrowserPushSubscription();
+    if (subscription) {
+      await subscribeSuperAdminToPushNotifications(subscription);
+      return true;
+    }
+    return false;
+  } catch (err) {
+    console.warn('⚠️ No se pudo completar la suscripción Web Push de Super Admin:', err);
+    return false;
+  }
+}
+
+/**
+ * Solicita permisos de notificación al navegador para Super Admin (Victoria)
+ * y registra su dispositivo si fueron concedidos.
+ */
+export async function requestSuperAdminNotificationPermission(): Promise<NotificationPermission | 'unsupported'> {
+  if (typeof window === 'undefined' || !('Notification' in window)) {
+    return 'unsupported';
+  }
+
+  try {
+    const permission = await Notification.requestPermission();
+    if (permission === 'granted') {
+      await subscribeSuperAdminToPush();
+    }
+    return permission;
+  } catch (err) {
+    console.error('Error al solicitar permiso de notificaciones de Super Admin:', err);
+    return 'denied';
   }
 }
 

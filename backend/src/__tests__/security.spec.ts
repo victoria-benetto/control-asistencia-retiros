@@ -105,6 +105,8 @@ describe('Security Test Suite — AuthN, AuthZ, Data Protection & Injection', ()
         { method: 'get' as const, path: '/api/expenses' },
         { method: 'post' as const, path: '/api/payments' },
         { method: 'post' as const, path: '/api/notifications/test-push' },
+        { method: 'post' as const, path: '/api/notifications/admin/subscribe' },
+        { method: 'post' as const, path: '/api/notifications/admin/unsubscribe' },
       ];
 
       for (const ep of endpoints) {
@@ -137,6 +139,8 @@ describe('Security Test Suite — AuthN, AuthZ, Data Protection & Injection', ()
         { method: 'get' as const, path: '/api/expenses' },
         { method: 'post' as const, path: '/api/payments' },
         { method: 'post' as const, path: '/api/notifications/test-push' },
+        { method: 'post' as const, path: '/api/notifications/admin/subscribe' },
+        { method: 'post' as const, path: '/api/notifications/admin/unsubscribe' },
       ];
 
       for (const token of [teacherToken, parentToken]) {

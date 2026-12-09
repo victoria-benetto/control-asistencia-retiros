@@ -16,6 +16,7 @@ async function main() {
     'PaymentConcept',
     'FixedExpense',
     'PushSubscription',
+    'AdminPushSubscription',
     'ClassCancellation',
     'ClassRecoveryRsvp',
   ];

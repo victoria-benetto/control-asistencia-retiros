@@ -587,6 +587,32 @@ export async function unsubscribeFromPushNotifications(
   return parseResponse(res);
 }
 
+export async function subscribeSuperAdminToPushNotifications(
+  subscription: PushSubscription | any
+): Promise<{ success: boolean; message: string }> {
+  const subJson = typeof subscription.toJSON === 'function' ? subscription.toJSON() : subscription;
+  const res = await fetch(`${API_BASE}/notifications/admin/subscribe`, {
+    method: 'POST',
+    headers: withAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({
+      subscription: subJson,
+      userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : undefined,
+    }),
+  });
+  return parseResponse(res);
+}
+
+export async function unsubscribeSuperAdminFromPushNotifications(
+  endpoint: string
+): Promise<{ success: boolean; message: string }> {
+  const res = await fetch(`${API_BASE}/notifications/admin/unsubscribe`, {
+    method: 'POST',
+    headers: withAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ endpoint }),
+  });
+  return parseResponse(res);
+}
+
 // Cancelaciones y Reprogramaciones de Clases (Gestión + Votación Sí/No)
 export async function getClassCancellations(filters?: {
   status?: string;

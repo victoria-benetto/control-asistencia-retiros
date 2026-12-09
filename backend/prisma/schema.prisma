@@ -56,6 +56,7 @@ model AdminUser {
   cancelledClasses   ClassCancellation[] @relation("CancelledClasses")
   rescheduledClasses ClassCancellation[] @relation("RescheduledClasses")
   restoredClasses    ClassCancellation[] @relation("RestoredClasses")
+  pushSubscriptions  AdminPushSubscription[]
 }
 
 model Student {
@@ -206,6 +207,21 @@ model PushSubscription {
   student   Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
 
   @@index([studentId])
+}
+
+model AdminPushSubscription {
+  id        String    @id @default(uuid())
+  adminId   String
+  endpoint  String    @unique
+  p256dh    String
+  auth      String
+  userAgent String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  admin     AdminUser @relation(fields: [adminId], references: [id], onDelete: Cascade)
+
+  @@index([adminId])
 }
 
 model ClassCancellation {
