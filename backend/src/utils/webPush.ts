@@ -151,7 +151,7 @@ export async function sendPushToSubscriptions(
     title: payload.title,
     body: payload.body,
     icon: payload.icon || '/vulpiare_logo.png',
-    badge: payload.badge || '/vulpiare_logo.png',
+    badge: payload.badge || '/notification-badge.png',
     url: payload.url || '/',
     tag: payload.tag || 'vulpiare-notification',
     data: payload.data || {},

@@ -206,7 +206,7 @@ export function checkAndTriggerPaymentNotification(
           reg.showNotification(reminder.title, {
             body: reminder.body,
             icon: '/vulpiare_logo.png',
-            badge: '/vulpiare_logo.png',
+            badge: '/notification-badge.png',
             data: { url: '/' },
           } as NotificationOptions);
         })
@@ -214,14 +214,14 @@ export function checkAndTriggerPaymentNotification(
           new Notification(reminder.title, {
             body: reminder.body,
             icon: '/vulpiare_logo.png',
-            badge: '/vulpiare_logo.png',
+            badge: '/notification-badge.png',
           });
         });
     } else {
       new Notification(reminder.title, {
         body: reminder.body,
         icon: '/vulpiare_logo.png',
-        badge: '/vulpiare_logo.png',
+        badge: '/notification-badge.png',
       });
     }
 

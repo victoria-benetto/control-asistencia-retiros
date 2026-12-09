@@ -32,6 +32,10 @@ describe('PWA Configuration and Manifest Tests', () => {
     // Verifica activación inmediata y control de clientes
     expect(swContent).toContain('self.skipWaiting()');
     expect(swContent).toContain('self.clients.claim()');
+    // Verifica uso de badge monocromático transparente para barra de notificaciones Android
+    const badgePath = path.resolve(__dirname, '../../public/notification-badge.png');
+    expect(fs.existsSync(badgePath)).toBe(true);
+    expect(swContent).toContain('/notification-badge.png');
   });
 
   it('validates index.html contains PWA and iOS Apple mobile web app tags', () => {

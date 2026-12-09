@@ -1,5 +1,5 @@
 // VULPIARE Progressive Web App - Service Worker
-const CACHE_NAME = 'vulpiare-pwa-v6';
+const CACHE_NAME = 'vulpiare-pwa-v7';
 
 const STATIC_ASSETS = [
   '/',
@@ -7,6 +7,7 @@ const STATIC_ASSETS = [
   '/manifest.json',
   '/favicon.ico',
   '/vulpiare_logo.png',
+  '/notification-badge.png',
   '/pwa-192-v3.png',
   '/pwa-512-v3.png',
   '/pwa-192-maskable-v3.png',
@@ -111,7 +112,7 @@ self.addEventListener('push', (event) => {
   const options = {
     body: data.body || 'Tenés una novedad en tu portal de VULPIARE.',
     icon: data.icon || '/vulpiare_logo.png',
-    badge: data.badge || '/vulpiare_logo.png',
+    badge: data.badge || '/notification-badge.png',
     vibrate: [200, 100, 200],
     tag: data.tag || 'vulpiare-notification',
     data: {
