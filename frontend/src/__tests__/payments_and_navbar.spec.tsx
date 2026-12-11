@@ -582,11 +582,16 @@ describe('RegisterPaymentView Component Integration Tests', () => {
     expect(screen.queryByText(/Mercado Pago/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Tarjeta Débito/i)).not.toBeInTheDocument();
 
+    // Fijar fecha de cobro en término (día 5 del mes en curso) para evaluar cuota base ($22.000) de forma determinista
+    const now = new Date();
+    const curMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    fireEvent.change(screen.getByLabelText(/Fecha de Cobro/i), { target: { value: `${curMonth}-05` } });
+
     // Cambiar monto con el lápiz para probar detección de Pago Parcial
     const editBtn = screen.getByRole('button', { name: /Editar/i });
     fireEvent.click(editBtn);
 
-    const amountInput = screen.getByDisplayValue('22000');
+    const amountInput = await screen.findByDisplayValue('22000');
     fireEvent.change(amountInput, { target: { value: '15000' } });
 
     // Debe detectar automáticamente "Pago Parcial" y mostrar la deuda restante ($7.000)
@@ -622,11 +627,16 @@ describe('RegisterPaymentView Component Integration Tests', () => {
       expect(screen.getByText(/Angelina Acosta/i)).toBeInTheDocument();
     });
 
+    // Fijar fecha de cobro en término (día 5 del mes en curso) para cuota base ($22.000)
+    const now = new Date();
+    const curMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    fireEvent.change(screen.getByLabelText(/Fecha de Cobro/i), { target: { value: `${curMonth}-05` } });
+
     // Editar monto con excedente: de 22.000 a 30.000 (excedente de 8.000)
     const editBtn = screen.getByRole('button', { name: /Editar/i });
     fireEvent.click(editBtn);
 
-    const amountInput = screen.getByDisplayValue('22000');
+    const amountInput = await screen.findByDisplayValue('22000');
     fireEvent.change(amountInput, { target: { value: '30000' } });
 
     // Debe mostrar badge "Pago con Excedente" y mensaje de crédito para el mes siguiente
@@ -732,6 +742,95 @@ describe('RegisterPaymentView Component Integration Tests', () => {
         expect.objectContaining({
           method: 'POST',
           body: expect.stringContaining('"amount":44000'),
+        })
+      );
+    });
+  });
+
+  it('recalculates 10% surcharge dynamically based on Fecha de Cobro (1-10 no surcharge, 11+ adds 10%)', async () => {
+    const student40k: Student = {
+      id: 'st-date-surcharge',
+      firstName: 'Lucía',
+      lastName: 'FechaCobro',
+      dni: '44998877',
+      shift: 'Lunes, miércoles y viernes de 17:30 a 19',
+      plan: 'TRES_VECES',
+      monthlyFee: 40000,
+      status: 'ACTIVE',
+      createdAt: '2026-10-01T12:00:00.000Z',
+      authorizedPeople: [],
+    };
+    const cuotaConcept: PaymentConcept = {
+      id: 'concept-cuota',
+      name: 'Cuota Mensual',
+      amount: 40000,
+      isActive: true,
+    };
+
+    global.fetch = vi.fn().mockImplementation((url: string, opts?: any) => {
+      if (url.includes('/api/students')) {
+        return Promise.resolve({ ok: true, json: async () => [student40k] });
+      }
+      if (url.includes('/api/payments/concepts')) {
+        return Promise.resolve({ ok: true, json: async () => [cuotaConcept] });
+      }
+      if (url.includes('/api/payments') && opts?.method === 'POST') {
+        return Promise.resolve({ ok: true, json: async () => ({ id: 'pay-date-ok', ...JSON.parse(opts.body) }) });
+      }
+      if (url.includes('/api/payments')) {
+        return Promise.resolve({ ok: true, json: async () => [] });
+      }
+      return Promise.resolve({ ok: true, json: async () => [] });
+    });
+
+    const onBack = vi.fn();
+    render(
+      <RegisterPaymentView
+        user={superAdminUser}
+        onBack={onBack}
+        preselectedStudentId="st-date-surcharge"
+        preselectedMonth="2026-12"
+      />
+    );
+
+    const dateInput = await screen.findByLabelText(/Fecha de Cobro/i);
+
+    // Día 10 -> sin recargo ($40.000)
+    fireEvent.change(dateInput, { target: { value: '2026-12-10' } });
+    await waitFor(() => {
+      expect(screen.getByText('40.000')).toBeInTheDocument();
+      expect(screen.getByText(/sin recargo/i)).toBeInTheDocument();
+    });
+
+    // Día 11 -> con recargo del 10% ($44.000)
+    fireEvent.change(dateInput, { target: { value: '2026-12-11' } });
+    await waitFor(() => {
+      expect(screen.getByText('44.000')).toBeInTheDocument();
+      expect(screen.getByText(/10% de recargo/i)).toBeInTheDocument();
+    });
+
+    // Volver al día 1 -> vuelve a sin recargo ($40.000) y al confirmar envía $40.000 sin excedente ni deuda parcial
+    fireEvent.change(dateInput, { target: { value: '2026-12-01' } });
+    await waitFor(() => {
+      expect(screen.getByText('40.000')).toBeInTheDocument();
+      expect(screen.getByText(/Pago Completo/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Confirmar y Emitir Recibo/i }));
+
+    await waitFor(() => {
+      expect(global.fetch).toHaveBeenCalledWith(
+        '/api/payments',
+        expect.objectContaining({
+          method: 'POST',
+          body: expect.stringContaining('"amount":40000'),
+        })
+      );
+      expect(global.fetch).toHaveBeenCalledWith(
+        '/api/payments',
+        expect.objectContaining({
+          method: 'POST',
+          body: expect.stringContaining('"expectedAmount":40000'),
         })
       );
     });

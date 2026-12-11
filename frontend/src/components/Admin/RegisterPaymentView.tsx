@@ -257,10 +257,18 @@ export const RegisterPaymentView: React.FC<RegisterPaymentViewProps> = ({
         : selectedConcept.amount)
     : defaultFee;
 
-  // Para meses anteriores al corriente (o mes corriente después del día 10), la cuota incluye 10% de recargo por mora
+  // El recargo del 10% depende de la Fecha de Cobro respecto del día 10 del período abonado:
+  // - Del día 1 al 10 del mes de la cuota (o antes) -> sin recargo
+  // - Del día 11 en adelante (o en un mes posterior al período abonado) -> +10% de recargo
   const isPastBillingMonth = billingMonth < currentMonthStr;
-  const isCurrentBillingMonthOverdue = billingMonth === currentMonthStr && currentDayOfMonth > 10;
-  const appliesOverdueSurcharge = !isNonCuota && (isPastBillingMonth || isCurrentBillingMonthOverdue);
+  const isValidPaymentDate = /^\d{4}-\d{2}-\d{2}$/.test(paymentDate);
+  const dueDateLimit = `${billingMonth}-10`;
+  const appliesOverdueSurcharge =
+    !isNonCuota &&
+    !isLiberadoConcept(selectedConcept?.name) &&
+    (isValidPaymentDate
+      ? paymentDate > dueDateLimit
+      : isPastBillingMonth || (billingMonth === currentMonthStr && currentDayOfMonth > 10));
 
   const existingExpectedForMonth = useMemo(() => {
     if (isNonCuota) return null;
@@ -294,6 +302,7 @@ export const RegisterPaymentView: React.FC<RegisterPaymentViewProps> = ({
   }, [
     selectedStudent?.id,
     billingMonth,
+    paymentDate,
     selectedConcept?.id,
     expectedAmount,
     alreadyPaidThisMonth,
@@ -662,7 +671,11 @@ export const RegisterPaymentView: React.FC<RegisterPaymentViewProps> = ({
           <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-bold flex items-start gap-2">
             <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
             <span>
-              Imputando cuota vencida de <strong>{billingMonthName}</strong> (incluye 10% de recargo por mora: <strong>${expectedAmount.toLocaleString('es-AR')}</strong>). La cuota de <strong>{formatMonthLabel(currentMonthStr)}</strong> permanecerá intacta sin acreditarse como pagada.
+              Imputando cuota de <strong>{billingMonthName}</strong> (
+              {appliesOverdueSurcharge
+                ? <>incluye 10% de recargo por mora: <strong>${expectedAmount.toLocaleString('es-AR')}</strong></>
+                : <>sin recargo por fecha de cobro en término: <strong>${expectedAmount.toLocaleString('es-AR')}</strong></>}
+              ). La cuota de <strong>{formatMonthLabel(currentMonthStr)}</strong> permanecerá intacta sin acreditarse como pagada.
             </span>
           </div>
         )}
@@ -970,19 +983,52 @@ export const RegisterPaymentView: React.FC<RegisterPaymentViewProps> = ({
 
       {/* 5. FECHA DE COBRO Y WHATSAPP TOGGLE */}
       <div className="bg-white rounded-3xl p-5 shadow-sm border border-slate-100 space-y-3.5 overflow-hidden">
-        <div className="min-w-0">
-          <label className="text-[11px] font-extrabold uppercase text-slate-400 tracking-wider block mb-1">
+        <div className="min-w-0 space-y-2">
+          <label
+            htmlFor="register-payment-date"
+            className="text-[11px] font-extrabold uppercase text-slate-400 tracking-wider block"
+          >
             Fecha de Cobro
           </label>
           <div className="relative w-full min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
             <Calendar className="w-4 h-4 text-purple-600 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
+              id="register-payment-date"
+              aria-label="Fecha de Cobro"
               type="date"
               value={paymentDate}
-              onChange={(e) => setPaymentDate(e.target.value)}
+              onChange={(e) => {
+                setPaymentDate(e.target.value);
+                setIsEditingAmount(false);
+              }}
               className="bg-transparent text-xs font-extrabold text-slate-800 outline-none w-full max-w-full min-w-0 box-border appearance-none pl-9 pr-3 py-2.5"
             />
           </div>
+          {!isNonCuota && !isLiberadoConcept(selectedConcept?.name) && (
+            <div
+              className={`px-3 py-2 rounded-xl text-[11px] font-bold flex items-center gap-1.5 border ${
+                appliesOverdueSurcharge
+                  ? 'bg-amber-50 border-amber-200 text-amber-900'
+                  : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              }`}
+            >
+              {appliesOverdueSurcharge ? (
+                <>
+                  <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                  <span>
+                    Fecha desde el día 11: se aplica <strong>10% de recargo</strong> (${expectedAmount.toLocaleString('es-AR')})
+                  </span>
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  <span>
+                    Fecha del 1 al 10: cuota <strong>sin recargo</strong> (${expectedAmount.toLocaleString('es-AR')})
+                  </span>
+                </>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Switch WhatsApp Automático */}
